@@ -100,6 +100,7 @@ export enum NotificationType {
   BROADCAST = 'broadcast',
   ANNOUNCEMENT = 'announcement',
   OTP = 'otp',
+  TRIP_REQUEST_SHARED_ROUTE = 'trip_request_shared_route', // other passengers want the same route
   ADMIN_ACTIVITY = 'admin_activity',
   VEHICLE_REGISTRATION = 'vehicle_registration',
   VEHICLE_UPDATED= 'vehicle_updated',

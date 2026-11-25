@@ -45,6 +45,8 @@ import {
 const INTRA_STATE_WINDOW_HOURS = 12; // within a state
 const INTER_STATE_WINDOW_HOURS = 18; // across states
 const DEFAULT_DEPARTURE_TIME = '06:00:00';
+/** Max "others want your route" notifications any one passenger request receives. */
+const MAX_SAME_ROUTE_NOTIFICATIONS = 4;
 
 @Injectable()
 export class TripMatchingService {
@@ -300,6 +302,11 @@ export class TripMatchingService {
     pool.totalSeats = all.reduce((sum, r) => sum + (r.seats ?? 1), 0);
     const saved = await em.save(TripRequestPool, pool);
 
+    const sameRouteRecipients = await this.claimSameRouteNotifications(saved, members, em);
+if (sameRouteRecipients.length) {
+  void this.notifySameRoutePassengers(saved, sameRouteRecipients);
+}
+
     // Notify drivers whenever a request makes a pool claimable right now:
     // either the pool just landed on the board, or a new request joined one
     // that's already there. A pool still waiting (MATCHING) is announced later
@@ -471,6 +478,96 @@ export class TripMatchingService {
     }
     return { expired: stale.length };
   }
+
+private async notifySameRoutePassengers(
+  pool: TripRequestPool,
+  recipients: Array<{ requestId: string; userId: string; othersCount: number }>,
+): Promise<void> {
+  await Promise.all(
+    recipients.map(async (r) => {
+      try {
+        const who =
+          r.othersCount === 1 ? 'Another passenger has' : `${r.othersCount} other passengers have`;
+        await this.notificationService.notify({
+          userId: r.userId,
+          title: 'Others want your route too',
+          body:
+            `${who} also requested ${pool.origin} → ${pool.destination} ` +
+            `on ${pool.requestedDate}. We'll keep you updated.`,
+          type: NotificationType.TRIP_REQUEST_SHARED_ROUTE,
+          data: {
+            tripRequestId: r.requestId,
+            origin: pool.origin,
+            destination: pool.destination,
+            requestedDate: pool.requestedDate,
+            othersCount: r.othersCount,
+          },
+        });
+      } catch (err) {
+        this.logger.warn(
+          `Failed same-route notification for request ${r.requestId}: ${err?.message}`,
+        );
+      }
+    }),
+  );
+}
+  private async claimSameRouteNotifications(
+  pool: TripRequestPool,
+  newMembers: TripRequest[],
+  em: EntityManager,
+): Promise<Array<{ requestId: string; userId: string; othersCount: number }>> {
+  if (!newMembers.length) return [];
+
+  const pending = await em.find(TripRequest, {
+    where: { poolId: pool.id, status: TripRequestStatus.PENDING },
+    order: { createdAt: 'ASC' },
+  });
+
+  const distinctUsers = new Set(pending.map((r) => r.requesterUserId));
+  if (distinctUsers.size < 2) return [];
+
+  const newIds = new Set(newMembers.map((m) => m.id));
+  const existingUsers = new Set(
+    pending.filter((r) => !newIds.has(r.id)).map((r) => r.requesterUserId),
+  );
+  if (!newMembers.some((m) => !existingUsers.has(m.requesterUserId))) return [];
+
+  const othersCount = distinctUsers.size - 1;
+
+  const perUser = new Map<string, TripRequest>();
+  for (const r of pending) {
+    if (!perUser.has(r.requesterUserId)) perUser.set(r.requesterUserId, r);
+  }
+
+  const recipients: Array<{ requestId: string; userId: string; othersCount: number }> = [];
+  for (const req of perUser.values()) {
+    try {
+      const res = await em
+        .createQueryBuilder()
+        .update(TripRequest)
+        .set({
+          metadata: () =>
+            `jsonb_set(COALESCE(metadata, '{}'::jsonb), '{sameRouteNotifyCount}', ` +
+            `to_jsonb(COALESCE((metadata->>'sameRouteNotifyCount')::int, 0) + 1))`,
+        })
+        .where('id = :id', { id: req.id })
+        .andWhere(`COALESCE((metadata->>'sameRouteNotifyCount')::int, 0) < :max`, {
+          max: MAX_SAME_ROUTE_NOTIFICATIONS,
+        })
+        .returning('id')
+        .execute();
+
+      if ((res.raw?.length ?? res.affected ?? 0) > 0) {
+        recipients.push({ requestId: req.id, userId: req.requesterUserId, othersCount });
+      }
+    } catch (err) {
+      this.logger.warn(
+        `Could not reserve same-route notification for request ${req.id}: ${err?.message}`,
+      );
+    }
+  }
+  return recipients;
+}
 
   /**
    * Notify active drivers that a new pooled request is on the board.
