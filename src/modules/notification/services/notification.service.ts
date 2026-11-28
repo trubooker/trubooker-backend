@@ -179,6 +179,19 @@ export class NotificationService {
     return { updated: true };
   }
 
+    /**
+   * Call on LOGOUT. Stops this account (and, if the app sends it, this device's
+   * token on ANY account) from receiving pushes.
+   */
+  async unregisterPushToken(userId: string, expoToken?: string) {
+    await this.userRepo.update(userId, { expoToken: null });
+    if (expoToken) {
+      await this.userRepo.update({ expoToken }, { expoToken: null });
+    }
+    this.logger.log(`Unregistered Expo push token for user ${userId}`);
+    return { updated: true };
+  }
+
   // ── existing read/query methods (now backed by the fixed repo) ──
   async getUnreadNotifications(userId: string) {
     return await this.notificationRepository.findUnreadByUserId(userId);

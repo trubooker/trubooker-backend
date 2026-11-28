@@ -15,6 +15,9 @@ import { MarkOneNotificationUseCase } from '../usecases/markoneread.usecase';
 import { DeleteOneNotificationUseCase } from '../usecases/deleteonenotify.usecase';
 import { RegisterPushTokenUseCase } from '../usecases/register-push-token.usecase';
 import { RegisterPushTokenDto } from '../dtos/register-push-token.dto';
+import { UnregisterPushTokenUseCase } from '../usecases/unregister-push-token.usecase';
+import { UnregisterPushTokenDto } from '../dtos/unregister-push-token.dto';
+
 
 @ServiceName('notification')
 @ApiTags('Notifications')
@@ -30,7 +33,8 @@ export class NotificationController {
     private readonly deleteNotificationUsecase: DelteNotificationUseCase,
     private readonly markOneAsReadUsecase:MarkOneNotificationUseCase,
     private readonly deleteOneNotifyUsecase: DeleteOneNotificationUseCase,
-    private readonly registerPushTokenUsecase: RegisterPushTokenUseCase
+    private readonly registerPushTokenUsecase: RegisterPushTokenUseCase,
+    private readonly unregisterPushTokenUsecase: UnregisterPushTokenUseCase,
   ) {}
 
   @UseGuards(JwtAuthGuard)
@@ -57,6 +61,17 @@ export class NotificationController {
     return this.broker.runUsecases(
       [this.registerPushTokenUsecase],
       { id: user.sub, expoToken: dto.expoToken },
+    );
+  }
+
+    @UseGuards(JwtAuthGuard)
+  @Post('push-token/unregister')
+  @ApiOperation({ summary: 'Call on logout: stop pushes to this device for this account' })
+  @ApiResponse({ status: 200, description: 'Expo push token removed' })
+  async unregisterPushToken(@AuthUser() user: any, @Body() dto: UnregisterPushTokenDto) {
+    return this.broker.runUsecases(
+      [this.unregisterPushTokenUsecase],
+      { id: user.sub, expoToken: dto?.expoToken },
     );
   }
 

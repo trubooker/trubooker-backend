@@ -22,6 +22,7 @@ import { MarkOneNotificationUseCase } from './usecases/markoneread.usecase';
 import { DeleteOneNotificationUseCase } from './usecases/deleteonenotify.usecase';
 import { CloudinaryModule } from '@modules/cloudinary/cloudinary.module';
 import { RegisterPushTokenUseCase } from './usecases/register-push-token.usecase';
+import { UnregisterPushTokenUseCase } from './usecases/unregister-push-token.usecase';
 
 @Global()
 @Module({
@@ -47,6 +48,7 @@ import { RegisterPushTokenUseCase } from './usecases/register-push-token.usecase
     CreateNotificationUseCase,
     SendPushNotificationUseCase,
     GetUnReadNotificationUseCase,
+    UnregisterPushTokenUseCase,
     RegisterPushTokenUseCase,
     GetAllNotificationUseCase,
     MarkAllNotificationUseCase,
