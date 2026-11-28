@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import { EntityManager, QueryFailedError, Repository } from 'typeorm';
@@ -31,6 +31,8 @@ import { UpdatePasswordDto } from '../dtos/updatepassword.dto';
 import { Agent } from '@modules/core/entities/agent.entity';
 import { SmsFactory } from '@adapters/sms/sms.factory';
 import { ChangePhoneDto } from '../dtos/change-phone.dto';
+import { RedisCacheService } from '@modules/cache/redis-cache.service';
+import { tokenDenylistKey } from '../token-denylist';
 
 @Injectable()
 export class AuthService {
@@ -52,12 +54,14 @@ export class AuthService {
     private readonly agentRepo: AgentRepository,
     private readonly notificationService: NotificationService,
     @InjectRepository(Role)
-    private readonly roleRepository: Repository<Role>
+    private readonly roleRepository: Repository<Role>,
+    private readonly cache: RedisCacheService,
     
     
     
   ) {}
     private static readonly MAX_OTP_ATTEMPTS = 5;
+    private readonly logger = new Logger(AuthService.name);
 
   async register(dto: RegisterDto, entityManager?: EntityManager): Promise<User> {
     const existingUser = await this.userRepository.findByEmail(dto.email);
@@ -743,6 +747,28 @@ async updatePassengerPassword(
     entityManager,
   );
 }
+
+  /**
+   * Logout: (1) stop pushes to this device for this account, (2) kill the access
+   * token now instead of letting it live until it expires. Works for users and
+   * admins. Never throws on cache/push problems — logging out must always succeed.
+   */
+  async logout(userId: string, accessToken?: string, expoToken?: string): Promise<{ message: string }> {
+    try {
+      await this.notificationService.unregisterPushToken(userId, expoToken);
+    } catch (err) {
+      this.logger.warn(`Could not clear push token on logout for ${userId}: ${err?.message}`);
+    }
+
+    if (accessToken) {
+      const decoded: any = this.jwtService.decode(accessToken);
+      const secondsLeft = decoded?.exp ? Math.floor(decoded.exp - Date.now() / 1000) : 0;
+      if (secondsLeft > 0) {
+        await this.cache.set(tokenDenylistKey(accessToken), 1, secondsLeft);
+      }
+    }
+    return { message: 'Logged out successfully' };
+  }
 
   async deleteAccount(userId: string, dto: DeleteUserDto, entityManager?: EntityManager){
     const del = await this.userRepository.deleteUser(userId, dto, entityManager)

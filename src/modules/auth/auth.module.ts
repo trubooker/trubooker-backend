@@ -52,6 +52,7 @@ import { BrevoProvider } from '@adapters/sms/brevo/providers/brevo.provider';
 import {  TriimoAdapter } from '@adapters/sms/triimo/triimo.adapter';
 import { TriimoProvider } from '@adapters/sms/triimo/providers/triimo.provider';
 import { SmsFactory } from '@adapters/sms/sms.factory';
+import { LogoutUsecase } from './usecases/logout.usecase';
 
 @Module({
   imports: [
@@ -92,6 +93,7 @@ import { SmsFactory } from '@adapters/sms/sms.factory';
     RandomnessUtil,
     RegisterUsecase,
     LoginUsecase,
+    LogoutUsecase,
     LoginAgentUsecase,
     RegisterAdminUsecase,
     LoginAdminUsecase,

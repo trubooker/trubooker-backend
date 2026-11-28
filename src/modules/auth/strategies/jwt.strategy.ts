@@ -8,6 +8,9 @@ import { User } from '@modules/core/entities/user.entity';
 import { Admin } from '@modules/core/entities/admin.entity';
 import { JwtPayload } from '../../../types/interfaces';
 import { UserStatus } from 'src/types/enums';
+import { Request } from 'express';
+import { RedisCacheService } from '@modules/cache/redis-cache.service';
+import { tokenDenylistKey } from '../token-denylist';
 
 @Injectable()
 export class JwtStrategy extends PassportStrategy(Strategy) {
@@ -17,15 +20,23 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
     private readonly userRepository: Repository<User>,
     @InjectRepository(Admin)
     private readonly adminRepository: Repository<Admin>,
+    private readonly cache: RedisCacheService,
   ) {
     super({
       jwtFromRequest: ExtractJwt.fromAuthHeaderAsBearerToken(),
       ignoreExpiration: false,
       secretOrKey: configService.get<string>('common.auth.jwt.accessSecret'),
+      passReqToCallback: true, // we need the raw token to check the logout denylist
+
     });
   }
 
-  async validate(payload: JwtPayload) {
+  async validate(req: Request, payload: JwtPayload) {
+        const rawToken = ExtractJwt.fromAuthHeaderAsBearerToken()(req);
+    if (rawToken && (await this.cache.exists(tokenDenylistKey(rawToken)))) {
+      throw new UnauthorizedException('Session ended. Please log in again');
+    }
+    
   let entity: Admin | User | null = await this.adminRepository.findOne({
     where: { id: payload.sub as any },
   });

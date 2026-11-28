@@ -1,5 +1,5 @@
-import { Body, Controller, Patch, Post, UseGuards } from '@nestjs/common';
-import { ApiBody, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Patch, Post, Req, UseGuards } from '@nestjs/common';
+import { ApiBearerAuth, ApiBody, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Broker } from '@broker/broker';
 import { Public } from '@shared/decorators/isPublic.decorator';
 import { RegisterDto } from '../dtos/register.dto';
@@ -28,6 +28,8 @@ import { DriverOnly, PassengerOnly } from '@shared/decorators/roles.decorator';
 import { JwtAuthGuard } from '@shared/guards/jwt-auth.guard';
 import { RolesGuard } from '@shared/guards/roles.guard';
 import { UpdatePassengerPasswordUsecase } from '../usecases/updatepassengerpass.usecase';
+import { LogoutUsecase } from '../usecases/logout.usecase';
+import { LogoutDto } from '../dtos/logout.dto';
 
 
 @ApiTags('Auth')
@@ -49,7 +51,8 @@ export class AuthController {
     private readonly loginAgentUsecase: LoginAgentUsecase,
     private readonly verifyAdminOtpUsecase: VerifyAdminOtpUsecase,
     private readonly updatePasswordUsecase:UpdatePasswordUsecase,
-    private readonly updatePassengerPasswordUsecase:UpdatePassengerPasswordUsecase
+    private readonly updatePassengerPasswordUsecase:UpdatePassengerPasswordUsecase,
+        private readonly logoutUsecase: LogoutUsecase,
   ) {}
 
   @Public()
@@ -80,6 +83,19 @@ export class AuthController {
   @ApiOperation({ summary: 'Login' })
   login(@Body() dto: LoginDto) {
     return this.broker.runUsecases([this.loginUsecase], dto);
+  }
+
+    @UseGuards(JwtAuthGuard)
+  @Post('logout')
+  @ApiBearerAuth()
+  @ApiOperation({ summary: 'Log out: invalidate this access token and stop pushes to this device' })
+  logout(@AuthUser() user: any, @Req() req: any, @Body() dto: LogoutDto) {
+    const accessToken = (req.headers?.authorization ?? '').replace(/^Bearer\s+/i, '') || undefined;
+    return this.broker.runUsecases([this.logoutUsecase], {
+      userId: user.sub,
+      accessToken,
+      expoToken: dto?.expoToken,
+    });
   }
 
   @Public()
