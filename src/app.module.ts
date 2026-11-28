@@ -43,6 +43,7 @@ import { TripRequestModule } from '@modules/trip-request/trip-request.module';
 import { TripMatchingModule } from '@modules/trip-matching/trip-matching.module';
 import { GeoModule } from '@modules/geo/geo.module';
 import { NoShowModule } from '@modules/no-show/no-show.module';
+import { SosModule } from '@modules/sos/sos.module';
 
 
 
@@ -87,6 +88,7 @@ import { NoShowModule } from '@modules/no-show/no-show.module';
     ContactSupportModule,
     TripsModule,
     NoShowModule,
+    SosModule,
     TripRequestModule,
     TripMatchingModule,
     KycModule,

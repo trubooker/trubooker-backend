@@ -102,6 +102,7 @@ export enum NotificationType {
   OTP = 'otp',
   TRIP_REQUEST_SHARED_ROUTE = 'trip_request_shared_route', // other passengers want the same route
   ADMIN_ACTIVITY = 'admin_activity',
+  SOS_ALERT = 'sos_alert', // emergency button pressed / updated
   VEHICLE_REGISTRATION = 'vehicle_registration',
   VEHICLE_UPDATED= 'vehicle_updated',
   VEHICLE_DELETED= 'vehicle_deleted',
@@ -128,6 +129,12 @@ export enum TripRequestStatus {
   EXPIRED = 'expired', 
 }
 
+export enum SosStatus {
+  ACTIVE = 'active',             // just triggered, nobody has looked yet
+  ACKNOWLEDGED = 'acknowledged', // an admin has seen it and is responding
+  RESOLVED = 'resolved',         // handled by an admin
+  CANCELLED = 'cancelled',       // user said it was a false alarm / they're safe
+}
 export enum TripPoolStatus {
   MATCHING = 'matching', // grouped, waiting for its dispatch window
   BOARD = 'board',       // pushed to the driver trip-request board
