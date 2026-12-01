@@ -544,22 +544,43 @@ async resendPhoneOtp(
   const phoneExpires = getOtpExpiry(minutes);
   const hashedPhoneOtp = await this.hashingUtil.hash(phoneOtp);
 
-  const sent = await this.smsFactory.sendSms({
+  const { sent, provider } = await this.smsFactory.sendSmsWithProvider(
+  {
     destination,
     message: `Your Tru Booker verification code is ${phoneOtp}. It expires in ${minutes} minutes.`,
-  });
-  if (!sent) throw new BadRequestException('Could not send SMS. Please try again.');
+  },
+  user.phoneOtpProvider, // rotate away from the last provider
+);
+if (!sent) throw new BadRequestException('Could not send SMS. Please try again.');
 
-  await this.userRepository.updateUser(
-    user.id,
-    {
-      phoneOtpCode: hashedPhoneOtp,
-      phoneOtpExpiresAt: phoneExpires,
-      phoneOtpAttempts: 0,
-      ...(pendingPhoneUpdate ? { pendingPhone: pendingPhoneUpdate } : {}),
-    },
-    entityManager,
-  );
+await this.userRepository.updateUser(
+  user.id,
+  {
+    phoneOtpCode: hashedPhoneOtp,
+    phoneOtpExpiresAt: phoneExpires,
+    phoneOtpAttempts: 0,
+    phoneOtpProvider: provider,
+    ...(pendingPhoneUpdate ? { pendingPhone: pendingPhoneUpdate } : {}),
+  },
+  entityManager,
+);
+
+  // const sent = await this.smsFactory.sendSms({
+  //   destination,
+  //   message: `Your Tru Booker verification code is ${phoneOtp}. It expires in ${minutes} minutes.`,
+  // });
+  // if (!sent) throw new BadRequestException('Could not send SMS. Please try again.');
+
+  // await this.userRepository.updateUser(
+  //   user.id,
+  //   {
+  //     phoneOtpCode: hashedPhoneOtp,
+  //     phoneOtpExpiresAt: phoneExpires,
+  //     phoneOtpAttempts: 0,
+  //     ...(pendingPhoneUpdate ? { pendingPhone: pendingPhoneUpdate } : {}),
+  //   },
+  //   entityManager,
+  // );
 }
 
 // async verifyPhoneOtp(phone: string, otp: string, entityManager?: EntityManager): Promise<User> {

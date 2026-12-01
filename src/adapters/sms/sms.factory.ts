@@ -64,4 +64,32 @@ export class SmsFactory {
     this.logger.error(`All SMS providers failed for destination. Errors: ${failures.join(' | ')}`);
     return false;
   }
+
+
+  async sendSmsWithProvider(
+  payload: SmsPayload,
+  lastProvider?: string | null,
+): Promise<{ sent: boolean; provider?: string }> {
+  // Start from the provider AFTER the one used last time
+  const lastIdx = this.providers.findIndex((p) => p.name === lastProvider);
+  const start = lastIdx >= 0 ? (lastIdx + 1) % this.providers.length : 0;
+  const ordered = [...this.providers.slice(start), ...this.providers.slice(0, start)];
+
+  const failures: string[] = [];
+  for (const { name, provider } of ordered) {
+    try {
+      const sent = await provider.sendSms(payload);
+      if (sent) {
+        this.logger.log(`SMS sent successfully via ${name}`);
+        return { sent: true, provider: name };
+      }
+      failures.push(`${name}: reported failure`);
+    } catch (error) {
+      failures.push(`${name}: ${error?.message || 'unknown error'}`);
+    }
+  }
+
+  this.logger.error(`All SMS providers failed. Errors: ${failures.join(' | ')}`);
+  return { sent: false };
+}
 }

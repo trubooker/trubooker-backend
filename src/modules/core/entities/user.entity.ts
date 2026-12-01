@@ -92,6 +92,10 @@ pendingPhone: string;
   metadata: Record<string, any>;
 
 @Exclude({ toPlainOnly: true })
+@Column({ type: 'varchar', nullable: true })
+phoneOtpProvider: string;
+
+@Exclude({ toPlainOnly: true })
 @Column({ type: 'integer', default: 0 })
 otpAttempts: number;
 
