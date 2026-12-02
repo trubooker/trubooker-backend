@@ -27,6 +27,8 @@ import { BrevoProvider } from '@adapters/sms/brevo/providers/brevo.provider';
 import { TriimoAdapter } from '@adapters/sms/triimo/triimo.adapter';
 import {  TriimoProvider } from '@adapters/sms/triimo/providers/triimo.provider';
 import { VerifyDriverPhoneUsecase } from './usecase/verifyDriverPhoneUsecase';
+import { HashingUtil } from '@shared/utils/hashing/hashing.utils';
+import { BcryptHashingUtil } from '@shared/utils/hashing/bcrypt.utils';
 
 @Module({
   imports: [
@@ -59,7 +61,10 @@ import { VerifyDriverPhoneUsecase } from './usecase/verifyDriverPhoneUsecase';
         TriimoAdapter,
     TriimoProvider,
     RandomnessUtil,
-
+ {
+    provide: HashingUtil,
+    useClass: BcryptHashingUtil,
+  },
     GetDriverKycStatusUsecase,
     VerifyDriverPhoneUsecase,
     LicenseProcessor

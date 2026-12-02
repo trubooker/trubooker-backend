@@ -14,7 +14,7 @@ import { Driver } from '@modules/core/entities/driver.entity';
 import { Passenger } from '@modules/core/entities/passenger.entity';
 import { DocumentVerification } from '@modules/core/entities/document-verification.entity';
 import { DojahAdapter } from '@adapters/kyc/dojah/dojah.adapter';
-
+import { HashingUtil } from '@shared/utils/hashing/hashing.utils';
 import { UploadDocumentDto, VerifyDriverLicenseDto } from '../dtos/kyc.dto';
 import { InjectQueue } from '@nestjs/bullmq';
 import { Queue } from 'bullmq';
@@ -43,6 +43,7 @@ export class KycService {
     private readonly smsFactory:SmsFactory,
     private readonly randomnessUtil: RandomnessUtil,
     private readonly configService: ConfigService,
+    private readonly hashingUtil: HashingUtil,
     @InjectQueue(LICENSE_QUEUE) private readonly licenseQueue: Queue<LicenseJobData>,
     private readonly notificationService: NotificationService,
   ) {}
@@ -74,28 +75,58 @@ export class KycService {
    * Verify driver PhoneNumber via Dojah.
    * Checks that the PhoneNumber matches the name on the driver's profile.
    */
-  async sendPhoneOtp(userId: string) {
-    const user = await this.getUserOrThrow(userId);
+//   async sendPhoneOtp(userId: string) {
+//     const user = await this.getUserOrThrow(userId);
 
-    if (!user.phone) throw new BadRequestException('No phone number on file');
-    if (user.isPhoneVerified) throw new ConflictException('Phone number is already verified');
+//     if (!user.phone) throw new BadRequestException('No phone number on file');
+//     if (user.isPhoneVerified) throw new ConflictException('Phone number is already verified');
 
-    const minutes = this.configService.get<number>('common.otp.durationMinutes') ?? 10;
-    const otp = this.randomnessUtil.generateOtp();
+//     const minutes = this.configService.get<number>('common.otp.durationMinutes') ?? 10;
+//     const otp = this.randomnessUtil.generateOtp();
 
-    await this.userRepo.update(user.id, {
-      phoneOtpCode: otp,
-      phoneOtpExpiresAt: getOtpExpiry(minutes),
-    });
+//     await this.userRepo.update(user.id, {
+//       phoneOtpCode: otp,
+//       phoneOtpExpiresAt: getOtpExpiry(minutes),
+//     });
 
-const sent = await this.smsFactory.sendSms({
-  destination: user.phone,
-  message: `Your Tru Booker verification code is ${otp}. It expires in ${minutes} minutes.`,
-});
-if (!sent) throw new BadRequestException('Could not send SMS. Please try again.');
+// const sent = await this.smsFactory.sendSms({
+//   destination: user.phone,
+//   message: `Your Tru Booker verification code is ${otp}. It expires in ${minutes} minutes.`,
+// });
+// if (!sent) throw new BadRequestException('Could not send SMS. Please try again.');
 
-    return { success: true, message: 'Verification code sent to your phone' };
-  }
+//     return { success: true, message: 'Verification code sent to your phone' };
+//   }
+
+async sendPhoneOtp(userId: string) {
+  const user = await this.getUserOrThrow(userId);
+
+  if (!user.phone) throw new BadRequestException('No phone number on file');
+  if (user.isPhoneVerified) throw new ConflictException('Phone number is already verified');
+
+  const minutes = this.configService.get<number>('common.otp.durationMinutes') ?? 10;
+  const otp = this.randomnessUtil.generateOtp();
+  const hashedOtp = await this.hashingUtil.hash(otp);
+
+  const { sent, provider } = await this.smsFactory.sendSmsWithProvider(
+    {
+      destination: user.phone,
+      message: `Your Tru Booker verification code is ${otp}. It expires in ${minutes} minutes.`,
+    },
+    user.phoneOtpProvider, // rotates if this is a retry
+  );
+  if (!sent) throw new BadRequestException('Could not send SMS. Please try again.');
+
+  // Save only after the SMS went out, so a failed send doesn't leave an unusable code behind
+  await this.userRepo.update(user.id, {
+    phoneOtpCode: hashedOtp,
+    phoneOtpExpiresAt: getOtpExpiry(minutes),
+    phoneOtpAttempts: 0,
+    phoneOtpProvider: provider,
+  });
+
+  return { success: true, message: 'Verification code sent to your phone' };
+}
 
   /**
    * Verify driver's license via Dojah.
