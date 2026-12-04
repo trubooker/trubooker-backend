@@ -321,7 +321,7 @@ async uploadDriverDocument(
   }
 
   async finalizeLicenseVerified(driverId: string, entity: Record<string, any>): Promise<void> {
-    const driver = await this.driverRepo.findOne({ where: { id: driverId } });
+    const driver = await this.driverRepo.findOne({ where: { id: driverId } , relations:['user']});
     if (!driver) return;
 
     await this.driverRepo.update(driverId, {
@@ -347,17 +347,21 @@ async uploadDriverDocument(
 
     await this.recalculateDriverKycStatus(driverId);
 
-    await this.notificationService.notify({
-      userId: driver.userId,
-      title: 'Licence Verified',
-      body: `${driver.user.firstName},Your driver's licence has been verified successfully.`,
-      type: NotificationType.DOCUMENT_APPROVED,
-      data: { driverId },
-    });
+try {
+  await this.notificationService.notify({
+    userId: driver.userId,
+    title: 'Licence Verified',
+    body: `${driver.user?.firstName ?? ''}, your driver's licence has been verified successfully.`,
+    type: NotificationType.DOCUMENT_APPROVED,
+    data: { driverId },
+  });
+} catch (err) {
+  this.logger.warn(`Notify failed for driver ${driverId}: ${err.message}`);
+}
   }
 
   async finalizeLicenseRejected(driverId: string, reason: string): Promise<void> {
-    const driver = await this.driverRepo.findOne({ where: { id: driverId } });
+    const driver = await this.driverRepo.findOne({ where: { id: driverId }, relations:['user'] });
     if (!driver) return;
 
     await this.driverRepo.update(driverId, {
@@ -383,13 +387,17 @@ async uploadDriverDocument(
 
     await this.recalculateDriverKycStatus(driverId);
 
-    await this.notificationService.notify({
-      userId: driver.userId,
-      title: 'Licence Verification Failed',
-      body: `${driver.user.firstName},We couldn't verify your licence: ${reason}. Please re-upload clear documents.`,
-      type: NotificationType.DOCUMENT_REJECTED,
-      data: { driverId, reason },
-    });
+try {
+  await this.notificationService.notify({
+    userId: driver.userId,
+    title: 'Licence Verified',
+    body: `${driver.user?.firstName ?? ''}, your driver's licence has been verified successfully.`,
+    type: NotificationType.DOCUMENT_APPROVED,
+    data: { driverId },
+  });
+} catch (err) {
+  this.logger.warn(`Notify failed for driver ${driverId}: ${err.message}`);
+}
   }
 
   /**

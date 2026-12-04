@@ -80,6 +80,11 @@ export class TripRequestListQueryDto {
   @IsOptional() @IsString() search?: string;
 }
 
+export class CancelTripRequestDto {
+  @ApiPropertyOptional({ example: 'My plans changed.' })
+  @IsOptional() @IsString() @MaxLength(500) reason?: string;
+}
+
 // ─── Admin approves ────────────────────────────────────────────────────────
 
 export class ApproveTripRequestDto {

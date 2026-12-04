@@ -118,6 +118,8 @@ export enum NotificationType {
   NO_SHOW_APPROVED = 'no_show_approved',
   NO_SHOW_DECLINED = 'no_show_declined',
    PASSENGER_SIGNUP = 'passenger_signup', 
+   TRIP_REQUEST_CANCELLED = 'trip_request_cancelled',
+TRIP_REQUEST_NO_DRIVER = 'trip_request_no_driver',
 }
 
 export enum TripRequestStatus {
@@ -127,6 +129,7 @@ export enum TripRequestStatus {
   FULFILLED = 'fulfilled',
   BOOKED = 'booked', 
   EXPIRED = 'expired', 
+   CANCELLED = 'cancelled', 
 }
 
 export enum SosStatus {
@@ -141,6 +144,7 @@ export enum TripPoolStatus {
   CLAIMED = 'claimed',   // a driver picked it up
   FULFILLED = 'fulfilled', // a real trip now serves it
   EXPIRED = 'expired',   // departure passed with no driver
+  CANCELLED = 'cancelled',
 }
 
 export enum CouponType {

@@ -462,22 +462,93 @@ if (sameRouteRecipients.length) {
   }
 
   /** Expire pools whose departure has passed with no driver. */
-  async expireStalePools(): Promise<{ expired: number }> {
-    const now = new Date();
-    const stale = await this.poolRepo.find({
-      where: {
-        status: In([TripPoolStatus.MATCHING, TripPoolStatus.BOARD]),
-        departureAt: LessThanOrEqual(now),
-      },
-    });
-    if (!stale.length) return { expired: 0 };
 
-    for (const pool of stale) {
-      pool.status = TripPoolStatus.EXPIRED;
-      await this.poolRepo.save(pool);
-    }
-    return { expired: stale.length };
+  /** Expire pools whose departure has passed with no driver, and tell the passengers. */
+async expireStalePools(): Promise<{ expired: number }> {
+  const now = new Date();
+  const stale = await this.poolRepo.find({
+    where: {
+      status: In([TripPoolStatus.MATCHING, TripPoolStatus.BOARD]),
+      departureAt: LessThanOrEqual(now),
+    },
+  });
+  if (!stale.length) return { expired: 0 };
+
+  for (const pool of stale) {
+    pool.status = TripPoolStatus.EXPIRED;
+    await this.poolRepo.save(pool);
+    await this.releaseMembersOfExpiredPool(pool, now);
   }
+  return { expired: stale.length };
+}
+
+private async releaseMembersOfExpiredPool(pool: TripRequestPool, now: Date): Promise<void> {
+  const members = await this.requestRepo.find({
+    where: { poolId: pool.id, status: TripRequestStatus.PENDING },
+  });
+  const notifyCutoff = new Date(now.getTime() - 48 * 60 * 60 * 1000);
+
+  for (const req of members) {
+    // A pool departs at its EARLIEST member's time, so a later-slot member
+    // (e.g. 5 PM) may still have time. Detach them so the next sweep re-pools
+    // them. Requests with no slot were scheduled at the pool's own departure.
+    const slot = this.slotDepartureTime(req);
+    const ownDeparture = slot ? new Date(`${req.requestedDate}T${slot}`) : pool.departureAt;
+    const departed = !Number.isNaN(ownDeparture.getTime()) && ownDeparture <= now;
+
+    if (!departed) {
+      req.poolId = null;
+      await this.requestRepo.save(req);
+      continue;
+    }
+
+    req.status = TripRequestStatus.EXPIRED;
+    req.processedAt = now;
+    req.metadata = { ...(req.metadata ?? {}), expiredReason: 'no_driver_available' };
+    await this.requestRepo.save(req);
+
+    if (ownDeparture < notifyCutoff) continue; // don't spam on old backlog
+
+    try {
+      await this.notificationService.notify({
+        userId: req.requesterUserId,
+        title: 'No driver available',
+        body:
+          `No driver is available for ${req.origin} → ${req.destination} on ` +
+          `${req.requestedDate} yet. You can request another date or time.`,
+        type: NotificationType.TRIP_REQUEST_NO_DRIVER,
+        data: {
+          tripRequestId: req.id,
+          poolId: pool.id,
+          reason: 'no_driver_available',
+          origin: req.origin,
+          destination: req.destination,
+          requestedDate: req.requestedDate,
+        },
+      });
+    } catch (err) {
+      this.logger.warn(
+        `Failed no-driver notice for request ${req.id}: ${err?.message}`,
+      );
+    }
+  }
+}
+  // async expireStalePools(): Promise<{ expired: number }> {
+  //   const now = new Date();
+  //   const stale = await this.poolRepo.find({
+  //     where: {
+  //       status: In([TripPoolStatus.MATCHING, TripPoolStatus.BOARD]),
+  //       departureAt: LessThanOrEqual(now),
+  //     },
+  //   });
+  //   if (!stale.length) return { expired: 0 };
+
+  //   for (const pool of stale) {
+  //     pool.status = TripPoolStatus.EXPIRED;
+  //     await this.poolRepo.save(pool);
+  //   }
+  //   return { expired: stale.length };
+  // }
 
 private async notifySameRoutePassengers(
   pool: TripRequestPool,

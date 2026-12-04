@@ -24,6 +24,7 @@ import { Broker } from '@broker/broker';
 
 import {
   ApproveTripRequestDto,
+  CancelTripRequestDto,
   CreateTripRequestDto,
   DeclineTripRequestDto,
   TripRequestListQueryDto,
@@ -35,6 +36,7 @@ import { ListTripRequestsUsecase } from '../usecases/Listtriprequests.usecase';
 import { GetTripRequestUsecase } from '../usecases/Gettriprequest.usecase';
 import { ApproveTripRequestUsecase } from '../usecases/Approvetriprequest.usecase';
 import { DeclineTripRequestUsecase } from '../usecases/Declinetriprequest.usecase';
+import { CancelMyTripRequestUsecase } from '../usecases/Cancelmytriprequest.usecase';
 
 @ApiTags('Trip Requests')
 @ApiBearerAuth()
@@ -50,6 +52,7 @@ export class TripRequestController {
     private readonly getTripRequestUsecase: GetTripRequestUsecase,
     private readonly approveTripRequestUsecase: ApproveTripRequestUsecase,
     private readonly declineTripRequestUsecase: DeclineTripRequestUsecase,
+    private readonly cancelMyTripRequestUsecase: CancelMyTripRequestUsecase,
   ) {}
 
   // ──────────────────────────────────────────────────────────────────────────
@@ -83,6 +86,27 @@ export class TripRequestController {
       query,
     });
   }
+
+  @PassengerOnly()
+@Patch(':id/cancel')
+@ApiOperation({
+  summary: 'Passenger: Cancel my trip request',
+  description:
+    'Works while the request is pending or approved (not yet booked). ' +
+    'Removes it from its pool and updates the pool totals.',
+})
+@ApiParam({ name: 'id', description: 'Trip request ID' })
+cancelRequest(
+  @AuthUser() user: any,
+  @Param('id') id: string,
+  @Body() dto: CancelTripRequestDto,
+) {
+  return this.broker.runUsecases([this.cancelMyTripRequestUsecase], {
+    requesterId: user.sub,
+    requestId: id,
+    dto,
+  });
+}
 
   // ──────────────────────────────────────────────────────────────────────────
   // ADMIN routes (trip dashboard)

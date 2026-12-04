@@ -87,7 +87,10 @@ async verifyDriversLicenseViaImage(payload: {
   const retryable =
     !status ||                       // network/timeout
     status === 502 || status === 503 || status === 504 || status === 429;
-  this.logger.error('Dojah document analysis error', error?.response?.data);
+this.logger.error(
+  `Dojah document analysis error status=${error?.response?.status} msg=${error?.message}`,
+  JSON.stringify(error?.response?.data),
+);
   const e: any = new Error(error?.response?.data?.error || 'Document verification failed');
   e.retryable = retryable;
   throw e;

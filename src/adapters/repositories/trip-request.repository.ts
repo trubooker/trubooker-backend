@@ -19,6 +19,7 @@ import { NotificationType, TripRequestStatus, TripPoolStatus, PREFERRED_TIME_RAN
 
 import {
   ApproveTripRequestDto,
+  CancelTripRequestDto,
   CreateTripRequestDto,
   DeclineTripRequestDto,
   TripRequestListQueryDto,
@@ -338,6 +339,83 @@ export class TripRequestRepository extends Repository<TripRequest> {
 
     return saved;
   }
+
+
+  // ─── Passenger: cancel my own request ────────────────────────────────────
+async cancelMyRequest(
+  requesterUserId: string,
+  id: string,
+  dto: CancelTripRequestDto,
+  entityManager?: EntityManager,
+): Promise<TripRequest> {
+  const manager = entityManager ?? this.entityManager;
+
+  // Scoped to the requester, so someone else's id just returns 404.
+  const req = await manager.findOne(TripRequest, { where: { id, requesterUserId } });
+  if (!req) throw new NotFoundException('Trip request not found');
+
+  const cancellable = [TripRequestStatus.PENDING, TripRequestStatus.APPROVED];
+  if (!cancellable.includes(req.status)) {
+    throw new BadRequestException(
+      `This request is already ${req.status} and can't be cancelled. ` +
+        `If you booked a seat, cancel the booking instead.`,
+    );
+  }
+
+  const poolId = req.poolId;
+
+  req.status = TripRequestStatus.CANCELLED;
+  req.poolId = null; // detach so pool counts and claimPool ignore it
+  req.processedAt = new Date();
+  req.metadata = {
+    ...(req.metadata ?? {}),
+    cancelledByPassenger: true,
+    cancelReason: dto.reason ?? null,
+    cancelledFromPoolId: poolId,
+  };
+  const saved = await manager.save(TripRequest, req);
+
+  if (poolId) await this.shrinkPool(manager, poolId);
+
+  try {
+    await this.notificationService.notify({
+      userId: saved.requesterUserId,
+      title: 'Trip request cancelled',
+      body: `Your request for ${saved.origin} → ${saved.destination} on ${saved.requestedDate} has been cancelled.`,
+      type: NotificationType.TRIP_REQUEST_CANCELLED,
+      data: {
+        tripRequestId: saved.id,
+        origin: saved.origin,
+        destination: saved.destination,
+        requestedDate: saved.requestedDate,
+      },
+    });
+  } catch (err) {
+    this.logger.warn(`Failed to notify passenger of cancel for ${saved.id}: ${err?.message}`);
+  }
+
+  return saved;
+}
+
+/** Recompute a pool's totals after a member leaves; close it if nobody is left. */
+private async shrinkPool(manager: EntityManager, poolId: string): Promise<void> {
+  // Row lock so this can't interleave with a driver claiming the same pool.
+  const pool = await manager.findOne(TripRequestPool, {
+    where: { id: poolId },
+    lock: { mode: 'pessimistic_write' },
+  });
+  if (!pool) return;
+
+  const remaining = await manager.find(TripRequest, { where: { poolId } });
+  pool.memberCount = remaining.length;
+  pool.totalSeats = remaining.reduce((sum, r) => sum + (r.seats ?? 1), 0);
+
+  const open = [TripPoolStatus.MATCHING, TripPoolStatus.BOARD];
+  if (remaining.length === 0 && open.includes(pool.status)) {
+    pool.status = TripPoolStatus.CANCELLED; // drops off the driver board
+  }
+  await manager.save(TripRequestPool, pool);
+}
 
   // ─── Admin: decline → notify passenger ───────────────────────────────────
   async declineRequest(

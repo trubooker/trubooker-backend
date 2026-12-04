@@ -5,6 +5,7 @@ import { TripRequestRepository } from '@adapters/repositories/trip-request.repos
 import { TripMatchingService } from '@modules/trip-matching/service/trip-matching.service';
 import {
   ApproveTripRequestDto,
+  CancelTripRequestDto,
   CreateTripRequestDto,
   DeclineTripRequestDto,
   TripRequestListQueryDto,
@@ -55,6 +56,9 @@ export class TripRequestService {
     return this.repo.listRequests(query);
   }
 
+  cancelMyRequest(userId: string, id: string, dto: CancelTripRequestDto, em?: EntityManager) {
+  return this.repo.cancelMyRequest(userId, id, dto, em);
+}
   getRequestById(id: string) {
     return this.repo.getRequestById(id);
   }
