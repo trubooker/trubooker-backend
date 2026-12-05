@@ -117,9 +117,13 @@ export enum NotificationType {
   NO_SHOW_REPORTED = 'no_show_reported',
   NO_SHOW_APPROVED = 'no_show_approved',
   NO_SHOW_DECLINED = 'no_show_declined',
-   PASSENGER_SIGNUP = 'passenger_signup', 
-   TRIP_REQUEST_CANCELLED = 'trip_request_cancelled',
-TRIP_REQUEST_NO_DRIVER = 'trip_request_no_driver',
+  PASSENGER_SIGNUP = 'passenger_signup', 
+  TRIP_REQUEST_CANCELLED = 'trip_request_cancelled',
+  TRIP_REQUEST_NO_DRIVER = 'trip_request_no_driver',
+// inside NotificationType, after NO_SHOW_DECLINED
+  DRIVER_NO_SHOW_REPORTED = 'driver_no_show_reported',
+  DRIVER_NO_SHOW_APPROVED = 'driver_no_show_approved',
+  DRIVER_NO_SHOW_DECLINED = 'driver_no_show_declined',
 }
 
 export enum TripRequestStatus {
