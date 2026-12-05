@@ -19,6 +19,8 @@ import { GetTripRequestUsecase } from './usecases/Gettriprequest.usecase';
 import { ApproveTripRequestUsecase } from './usecases/Approvetriprequest.usecase';
 import { DeclineTripRequestUsecase } from './usecases/Declinetriprequest.usecase';
 import { CancelMyTripRequestUsecase } from './usecases/Cancelmytriprequest.usecase';
+import { GetRouteAvailabilityUsecase } from './usecases/Getrouteavailability.usecase';
+import { TripsModule } from '@modules/trip/trip.module';
 
 @Module({
   imports: [
@@ -29,6 +31,7 @@ import { CancelMyTripRequestUsecase } from './usecases/Cancelmytriprequest.useca
     // Exposes TripMatchingService so a new request is pooled automatically
     // the moment it's created (no admin approval step).
     TripMatchingModule,
+    TripsModule
   ],
   controllers: [TripRequestController],
   providers: [
@@ -39,6 +42,7 @@ import { CancelMyTripRequestUsecase } from './usecases/Cancelmytriprequest.useca
     GetMyTripRequestsUsecase,
     ListTripRequestsUsecase,
     CancelMyTripRequestUsecase,
+    GetRouteAvailabilityUsecase,
     GetTripRequestUsecase,
     ApproveTripRequestUsecase,
     DeclineTripRequestUsecase,

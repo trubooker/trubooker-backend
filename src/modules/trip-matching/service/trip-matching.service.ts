@@ -6,7 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { EntityManager, In, IsNull, LessThanOrEqual, MoreThan, Repository } from 'typeorm';
+import { EntityManager, In, IsNull, LessThanOrEqual, Like, MoreThan, Repository } from 'typeorm';
 
 import { TripRequest } from '@modules/core/entities/trip-request.entity';
 import { TripRequestPool } from '@modules/core/entities/trip-request-pool.entity';
@@ -480,6 +480,32 @@ async expireStalePools(): Promise<{ expired: number }> {
     await this.releaseMembersOfExpiredPool(pool, now);
   }
   return { expired: stale.length };
+}
+
+/** Passenger-facing snapshot of request/driver activity for a route + date. */
+async getRouteDemand(origin: string, destination: string, date: string) {
+  const prefix = `${this.routeDateKey(origin, destination, date)}|`;
+  const pools = await this.poolRepo.find({
+    where: { matchKey: Like(`${prefix}%`) }, // every time-slot bucket
+  });
+
+  const live = pools.filter((p) => p.status !== TripPoolStatus.CANCELLED);
+  const claimed = live.filter((p) =>
+    [TripPoolStatus.CLAIMED, TripPoolStatus.FULFILLED].includes(p.status),
+  );
+  const open = live.filter((p) =>
+    [TripPoolStatus.MATCHING, TripPoolStatus.BOARD].includes(p.status),
+  );
+
+  return {
+    driverClaimed: claimed.length > 0,
+    openPools: open.length,
+    waitingPassengers: open.reduce((sum, p) => sum + p.memberCount, 0), // count only, no identities
+    expiredWithoutDriver:
+      claimed.length === 0 &&
+      open.length === 0 &&
+      live.some((p) => p.status === TripPoolStatus.EXPIRED),
+  };
 }
 
 private async releaseMembersOfExpiredPool(pool: TripRequestPool, now: Date): Promise<void> {

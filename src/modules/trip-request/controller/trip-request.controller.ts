@@ -27,6 +27,7 @@ import {
   CancelTripRequestDto,
   CreateTripRequestDto,
   DeclineTripRequestDto,
+  RouteAvailabilityQueryDto,
   TripRequestListQueryDto,
 } from '../dtos/trip-request.dto';
 
@@ -37,6 +38,7 @@ import { GetTripRequestUsecase } from '../usecases/Gettriprequest.usecase';
 import { ApproveTripRequestUsecase } from '../usecases/Approvetriprequest.usecase';
 import { DeclineTripRequestUsecase } from '../usecases/Declinetriprequest.usecase';
 import { CancelMyTripRequestUsecase } from '../usecases/Cancelmytriprequest.usecase';
+import { GetRouteAvailabilityUsecase } from '../usecases/Getrouteavailability.usecase';
 
 @ApiTags('Trip Requests')
 @ApiBearerAuth()
@@ -53,6 +55,7 @@ export class TripRequestController {
     private readonly approveTripRequestUsecase: ApproveTripRequestUsecase,
     private readonly declineTripRequestUsecase: DeclineTripRequestUsecase,
     private readonly cancelMyTripRequestUsecase: CancelMyTripRequestUsecase,
+    private readonly getRouteAvailabilityUsecase: GetRouteAvailabilityUsecase,
   ) {}
 
   // ──────────────────────────────────────────────────────────────────────────
@@ -86,6 +89,19 @@ export class TripRequestController {
       query,
     });
   }
+
+
+@PassengerOnly()
+@Get('route-availability')
+@ApiOperation({
+  summary: 'Passenger: Is a driver available for this route?',
+  description:
+    'Checks open trips and driver activity for a route + date, so the app can ' +
+    'tell the passenger to book, wait, try another date, or submit a request.',
+})
+getRouteAvailability(@Query() dto: RouteAvailabilityQueryDto) {
+  return this.broker.runUsecases([this.getRouteAvailabilityUsecase], dto);
+}
 
   @PassengerOnly()
 @Patch(':id/cancel')

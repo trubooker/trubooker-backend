@@ -8,6 +8,7 @@ import {
   IsString,
   Min,
   MaxLength,
+  Matches,
 } from 'class-validator';
 import { Transform, Type } from 'class-transformer';
 import { TripRequestStatus, PREFERRED_TIME_RANGES } from '../../../types/enums';
@@ -83,6 +84,21 @@ export class TripRequestListQueryDto {
 export class CancelTripRequestDto {
   @ApiPropertyOptional({ example: 'My plans changed.' })
   @IsOptional() @IsString() @MaxLength(500) reason?: string;
+}
+
+export class RouteAvailabilityQueryDto {
+  @ApiProperty({ example: 'Agbor' })
+  @IsNotEmpty() @IsString() origin: string;
+
+  @ApiProperty({ example: 'Ikeja' })
+  @IsNotEmpty() @IsString() destination: string;
+
+  @ApiProperty({ example: '2026-12-12', description: 'YYYY-MM-DD' })
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'date must be YYYY-MM-DD' })
+  date: string;
+
+  @ApiPropertyOptional({ example: 1 })
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) seats?: number;
 }
 
 // ─── Admin approves ────────────────────────────────────────────────────────
