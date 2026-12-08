@@ -4,6 +4,7 @@ import {
   Delete,
   Get,
   Param,
+  ParseUUIDPipe,
   Patch,
   Post,
   Query,
@@ -18,6 +19,7 @@ import {
   ApiConsumes,
   ApiOperation,
   ApiParam,
+  ApiQuery,
   ApiResponse,
   ApiTags,
 } from '@nestjs/swagger';
@@ -130,7 +132,7 @@ import { NoVehicleUploadedUsecase } from '../usecases/noVehicleUploaded.usecase'
 import { AdminUpdateVehicleDto } from '../dtos/update-vehicle.dto';
 import { DeleteUserUsecase } from '../usecases/deleteuser.usecase';
 import { DeleteUserDto } from '@modules/auth/dtos/deleteuser.dto';
-
+import { DeleteVehicleDocUsecase } from '../usecases/deletevehicledoc.usecase';
 
 
 @ServiceName('admin') // For kill switch targeting
@@ -142,7 +144,8 @@ export class AdminController {
     private readonly broker: Broker,
     private readonly killSwitchService: KillSwitchService,
     private readonly adminService: AdminService,
-    
+    private readonly deleteVehicleDocUsecase: DeleteVehicleDocUsecase,
+
     private readonly getDriversUsecase:GetDriversUsecase,
     private readonly getDriversByIdUsecase:GetDriverByIdUsecase,
     private readonly activateDriverUsecase:ActivateDriverUsecase,
@@ -382,6 +385,25 @@ async getAdminNotificationActivity(@Query() query: AdminNotificationActivityQuer
 
 @ApiBearerAuth()
 @AdminOnly()
+@Delete('drivers/vehicles/:vehicleId/documents/:type')
+@ApiOperation({ summary: 'Delete a vehicle document (insurance, registration_doc, or one vehicle photo)' })
+@ApiParam({ name: 'vehicleId', type: String })
+@ApiParam({ name: 'type', enum: ['insurance', 'registration_doc', 'vehicle'] })
+@ApiQuery({ name: 'photoIndex', required: false, type: Number })
+deleteVehicleDoc(
+  @Param('vehicleId', ParseUUIDPipe) vehicleId: string,
+  @Param('type') type: string,
+  @Query('photoIndex') photoIndex?: string,
+) {
+  return this.broker.runUsecases([this.deleteVehicleDocUsecase], {
+    vehicleId,
+    type,
+    photoIndex: photoIndex !== undefined ? Number(photoIndex) : undefined,
+  });
+}
+
+@ApiBearerAuth()
+@AdminOnly()
 @Post('sub-admins')
 @ApiOperation({ summary: 'Create a sub-admin account' })
 @ApiBody({ type: CreateSubAdminDto })
@@ -526,11 +548,18 @@ createSubAdmin(@Body() dto: CreateSubAdminDto, @AuthUser() user: any) {
   @ApiBearerAuth()
   @AdminOnly()
   @Delete('drivers/delete-document/:id')
-  @ApiOperation({ summary: 'delete driver doc history by ID' })
-  @ApiParam({ name: 'id', type: String, description: 'delete driver doc history by ID' })
-  deleteDriverDocHistory(@Param('id') id: string) {
+  @ApiOperation({ summary: 'Delete a single driver document by document ID' })
+  @ApiParam({ name: 'id', type: String, description: 'document_verifications row ID (NOT the driver ID)' })
+  deleteDriverDocHistory(@Param('id', ParseUUIDPipe) id: string) {
     return this.broker.runUsecases([this.deleteDriverDocHistoryUsecase], { id });
   }
+  
+  // @Delete('drivers/delete-document/:id')
+  // @ApiOperation({ summary: 'delete driver doc history by ID' })
+  // @ApiParam({ name: 'id', type: String, description: 'delete driver doc history by ID' })
+  // deleteDriverDocHistory(@Param('id') id: string) {
+  //   return this.broker.runUsecases([this.deleteDriverDocHistoryUsecase], { id });
+  // }
 
 
 @ApiBearerAuth()

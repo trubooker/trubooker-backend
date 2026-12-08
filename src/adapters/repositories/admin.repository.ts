@@ -947,16 +947,79 @@ async fetchDriversDocuments(driverId: string) {
   return driver.licenseData;
 }
 
-async deleteDriverDocumentHistory(driverId: string): Promise<{ message: string; deleted: number }> {
-  const driver = await this.driverRepo.findOne({ where: { id: driverId } });
-  if (!driver) throw new NotFoundException('Driver not found');
+// async deleteDriverDocumentHistory(driverId: string): Promise<{ message: string; deleted: number }> {
+//   const driver = await this.driverRepo.findOne({ where: { id: driverId } });
+//   if (!driver) throw new NotFoundException('Driver not found');
 
-  const result = await this.docRepo.delete({ driverId });
+//   const result = await this.docRepo.delete({ driverId });
 
-  return {
-    message: 'Driver document history deleted successfully',
-    deleted: result.affected ?? 0,
-  };
+//   return {
+//     message: 'Driver document history deleted successfully',
+//     deleted: result.affected ?? 0,
+//   };
+// }
+
+async deleteDriverDocumentHistory(
+  documentId: string,
+): Promise<{ message: string; deleted: number }> {
+  const document = await this.docRepo.findOne({ where: { id: documentId } });
+  if (!document) throw new NotFoundException('Document not found');
+
+  return this.entityManager.transaction(async (manager) => {
+    const result = await manager.delete(DocumentVerification, { id: documentId });
+
+    // keep the cached copy on the driver in sync
+    const driver = await manager.findOne(Driver, { where: { id: document.driverId } });
+    if (driver?.licenseData?.documents?.[document.documentType]) {
+      const licenseData = { ...driver.licenseData };
+      const docs = { ...licenseData.documents };
+      delete docs[document.documentType];
+      licenseData.documents = docs;
+      await manager.update(Driver, { id: document.driverId }, { licenseData });
+    }
+
+    return {
+      message: 'Document deleted successfully',
+      deleted: result.affected ?? 0,
+    };
+  });
+}
+
+
+async deleteVehicleDocument(
+  vehicleId: string,
+  type: string,
+  photoIndex?: number,
+): Promise<{ message: string; deleted: number }> {
+  const vehicle = await this.vehicleRepo.findOne({ where: { id: vehicleId } });
+  if (!vehicle) throw new NotFoundException('Vehicle not found');
+
+  switch (type) {
+    case 'insurance':
+      vehicle.insurance = null;
+      break;
+    case 'registration_doc':
+      vehicle.registrationDoc = null;
+      break;
+    case 'vehicle': {
+      const photos = vehicle.vehiclePhoto ?? [];
+      if (
+        photoIndex === undefined ||
+        !Number.isInteger(photoIndex) ||
+        photoIndex < 0 ||
+        photoIndex >= photos.length
+      ) {
+        throw new BadRequestException('A valid photoIndex is required for vehicle photos');
+      }
+      vehicle.vehiclePhoto = photos.filter((_, i) => i !== photoIndex);
+      break;
+    }
+    default:
+      throw new BadRequestException(`Unsupported vehicle document type "${type}"`);
+  }
+
+  await this.vehicleRepo.save(vehicle);
+  return { message: 'Vehicle document deleted successfully', deleted: 1 };
 }
 
 

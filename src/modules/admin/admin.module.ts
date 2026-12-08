@@ -128,6 +128,7 @@ import { GetTotalApproveDriverUsecase } from './usecases/gettotalapprove.usecase
 import { NoVehicleUploadedUsecase } from './usecases/noVehicleUploaded.usecase';
 import { AcGrantsModule } from '@shared/access-control/ac-grants.module';
 import { DeleteUserUsecase } from './usecases/deleteuser.usecase';
+import { DeleteVehicleDocUsecase } from './usecases/deletevehicledoc.usecase';
 
 const USECASES = [
   
@@ -164,6 +165,7 @@ const USECASES = [
   RejectVehicleUsecase,
   GetTotalApproveDriverUsecase,
   NoVehicleUploadedUsecase,
+  DeleteVehicleDocUsecase,
   // Trips
   ListTripsUsecase,
   GetTripUsecase,

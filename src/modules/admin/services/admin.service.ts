@@ -156,6 +156,10 @@ async getPassengers(query: {
     return await this.adminRepo.getDriverWithDetails(id, query)
   }
 
+  async deleteVehicleDocument(vehicleId: string, type: string, photoIndex?: number) {
+  return await this.adminRepo.deleteVehicleDocument(vehicleId, type, photoIndex);
+}
+
     async deleteUser(id: string, adminId: string, reason?: string) {
     return await this.adminRepo.deleteUser(id, adminId, reason);
   }
