@@ -30,8 +30,10 @@ export class LocationService {
     const trip = await this.tripRepo.findOne({ where: { id: dto.tripId } });
     if (!trip) throw new WsException('Trip not found');
     if (trip.driverId !== driver.id) throw new WsException('This trip does not belong to you');
-    if (trip.status !== TripStatus.ACTIVE) throw new WsException('Trip is not active');
-
+    //if (trip.status !== TripStatus.ACTIVE) throw new WsException('Trip is not active');
+    if (![TripStatus.ACTIVE, TripStatus.STARTED].includes(trip.status)) {
+  throw new WsException('Trip is not in progress');
+}
     const ping = this.locationRepo.create({
       tripId: trip.id,
       driverId: driver.id,
