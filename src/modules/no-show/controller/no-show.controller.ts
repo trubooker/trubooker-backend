@@ -62,6 +62,7 @@ export class DriverNoShowController {
 
 @ApiTags('Admin - No-show')
 @ApiBearerAuth()
+@UseGuards(JwtAuthGuard, RolesGuard, PermissionsGuard)
 @Controller('v1/admin/no-shows') // match your existing admin prefix
 export class AdminNoShowController {
   constructor(private readonly service: NoShowService) {}

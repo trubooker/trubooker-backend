@@ -5,7 +5,7 @@ import { Booking } from '@modules/core/entities/booking.entity';
 import { Escrow } from '@modules/core/entities/escro.entity';
 import { Driver } from '@modules/core/entities/driver.entity';
 import { NoShowService } from './service/no-show.service';
-import { AdminNoShowController, DriverNoShowController, PassengerReportDriverController } from './controller/no-show.controller';
+import {AdminDriverNoShowController, AdminNoShowController, DriverNoShowController, PassengerReportDriverController } from './controller/no-show.controller';
 import { DriverNoShowReport } from '@modules/core/entities/driver-no-show-report.entity';
 import { Trip } from '@modules/core/entities/trip.entity';
 import { DriverNoShowService } from './service/driver-no-show.service';
@@ -17,9 +17,10 @@ import { FlutterwaveProvider } from '@adapters/payment/flutterwave/providers/flu
 import { RandomnessUtil } from '@shared/utils/encryption/randomness.util';
 import { Passenger } from '@modules/core/entities/passenger.entity';
 
+
 @Module({
   imports: [TypeOrmModule.forFeature([NoShowReport,DriverNoShowReport, Booking, Escrow, Driver, Trip, Passenger])],
-  controllers: [DriverNoShowController, AdminNoShowController, AdminNoShowController, PassengerReportDriverController],
+  controllers: [AdminDriverNoShowController,DriverNoShowController, AdminNoShowController, AdminNoShowController, PassengerReportDriverController],
   providers: [NoShowService, DriverNoShowService,
     PaymentFactory, PaystackAdapter, PaystackProvider,
     FlutterwaveAdapter, FlutterwaveProvider, RandomnessUtil,],
