@@ -122,5 +122,7 @@ export default {
     BREVO_BASE_URL: optionalString,
     BREVO_API_KEY: optionalString,
     BREVO_SMS_SENDER: optionalString,
+
+    TRIP_BOOKING_GRACE_MINUTES: Joi.number().min(0).default(60),
   }),
 };

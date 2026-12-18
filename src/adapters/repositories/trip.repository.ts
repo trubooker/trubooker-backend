@@ -34,7 +34,8 @@ import { ResolvedPlace, departureGeoSql } from '@shared/utils/geo/place.util';
 
 /** Platform fee rate (deducted from driver payout) */
 const PLATFORM_FEE_RATE = parseFloat(process.env.PLATFORM_FEE_RATE ?? '7'); // 5%
-
+const TRIP_NOT_PAST_SQL =
+  `((trip.departureDate + trip.departureTime) + (CAST(:graceMinutes AS INTEGER) * INTERVAL '1 minute')) > NOW()`;
 @Injectable()
 export class TripRepository extends Repository<Trip> {
   private readonly logger = new Logger(TripsService.name);
@@ -1125,7 +1126,16 @@ async bookTrip(userId: string, dto: BookTripDto, entityManager: EntityManager) {
     throw new BadRequestException('Bookings for this trip have been closed by the driver');
 
   // ── time guards ──
-  const departure = new Date(`${trip.departureDate}T${trip.departureTime}`);
+  //const departure = new Date(`${trip.departureDate}T${trip.departureTime}`);
+const departure = new Date(`${trip.departureDate}T${trip.departureTime}`);
+const graceMs = this.graceMinutes * 60 * 1000;
+if (!isNaN(departure.getTime()) && departure.getTime() + graceMs <= Date.now())
+  throw new BadRequestException(
+    this.graceMinutes > 0
+      ? `You can't book this trip — it departed more than ${this.graceMinutes} minutes ago`
+      : "You can't book this trip — departure time has elapsed",
+  );
+
   if (!isNaN(departure.getTime()) && departure.getTime() <= Date.now())
     throw new BadRequestException("You can't book this trip — departure time has elapsed");
 
@@ -1767,6 +1777,12 @@ private async applyCoupon(
     }
     return {};
   }
+
+  /** Minutes after departure during which passengers can still see/book a trip. Env: TRIP_BOOKING_GRACE_MINUTES (default 60). */
+private get graceMinutes(): number {
+  const n = Number(process.env.TRIP_BOOKING_GRACE_MINUTES ?? 60);
+  return Number.isFinite(n) && n >= 0 ? n : 60;
+}
 
   /**
    * trip.price (and tripSpecification[0].price) is the TOTAL fare the driver
