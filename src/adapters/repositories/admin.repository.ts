@@ -12,6 +12,7 @@ import { Coupon } from '@modules/core/entities/coupon.entity';
 import { Passenger } from '@modules/core/entities/passenger.entity';
 import { PaystackAdapter } from '@adapters/payment/paystack/paystack.adapter';
 import {
+  BookingStatus,
   AdminNotificationActivityQuery,
   CouponStatus,
   CouponType,
@@ -1456,14 +1457,73 @@ async listTrips(query: { page?: number; limit?: number; status?: string }): Prom
 
   
 
+  // async getTrip(id: string) {
+  //   const trip = await this.tripRepo.findOne({
+  //     where: { id },
+  //     relations: ['driver.user', 'vehicle.driver'],
+  //   });
+  //   if (!trip) throw new NotFoundException('Trip not found');
+  //   return trip;
+  // }
+
   async getTrip(id: string) {
-    const trip = await this.tripRepo.findOne({
-      where: { id },
-      relations: ['driver.user', 'vehicle.driver'],
-    });
-    if (!trip) throw new NotFoundException('Trip not found');
-    return trip;
+  const trip = await this.tripRepo.findOne({
+    where: { id },
+    relations: ['driver.user', 'vehicle.driver'],
+  });
+  if (!trip) throw new NotFoundException('Trip not found');
+
+  const bookings = await this.bookingRepo.find({
+    where: { tripId: id },
+    relations: ['passenger', 'passenger.user'],
+    order: { createdAt: 'DESC' },
+  });
+
+  // A booking is PENDING until its payment is verified, so only paid bookings count as passengers.
+  // On a cancelled trip we show everything, so the refund/cancel status of each booking is visible.
+  const isCancelled = trip.status === TripStatus.CANCELLED;
+  const shown = isCancelled
+    ? bookings
+    : bookings.filter((b) =>
+        [BookingStatus.CONFIRMED, BookingStatus.COMPLETED].includes(b.status),
+      );
+
+  const passengers = shown.map((b) => {
+    const u = b.passenger?.user;
+    return {
+      id: b.id,
+      ticket_number: b.bookingCode,
+      name: [u?.firstName, u?.lastName].filter(Boolean).join(' '),
+      email: u?.email,
+      phone_number: u?.phone,
+      profile_image: u?.profileImage,
+      amount: Number(b.amountPaid),
+      seats: b.seats,
+      status: b.status,
+      payment_status: b.paymentStatus,
+      is_checked_in: b.isCheckedIn,
+      created_at: b.createdAt,
+    };
+  });
+
+  // tripSpecification may be stored as an array, an object or a JSON string
+  let spec: any = trip.tripSpecification as any;
+  if (typeof spec === 'string') {
+    try { spec = JSON.parse(spec); } catch { spec = {}; }
   }
+  if (Array.isArray(spec)) spec = spec[0] ?? {};
+  spec = spec && typeof spec === 'object' ? spec : {};
+
+  return {
+    ...trip,
+    passengers,
+    // snake_case fields the admin dashboard reads
+    trip_specification: spec,
+    reason_for_trip_cancellation: trip.reasonForTripCancellation,
+    // bookings that exist but were never paid/verified, useful to spot stuck payments
+    pending_bookings: bookings.filter((b) => b.status === BookingStatus.PENDING).length,
+  };
+}
 
      async deleteUser(id: string, adminId: string, reason?: string) {
     const user = await this.getUser(id);
