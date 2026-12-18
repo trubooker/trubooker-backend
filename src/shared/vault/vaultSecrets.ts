@@ -20,6 +20,7 @@ const KV_PATHS: Record<string, string> = {
   FLW_SECRET_KEY: 'secret/tru-booker/flw_secret_key',
   FLW_PUBLIC_KEY: 'secret/tru-booker/flw_public_key',
   FLW_ENCRYPTION_KEY: 'secret/tru-booker/flw_encryption_key',
+  FLW_WEBHOOK_HASH: 'secret/tru-booker/flw_webhook_hash',
 
   // KYC
   DOJAH_APP_ID: 'secret/tru-booker/dojah_app_id',

@@ -1241,7 +1241,7 @@ async bookTrip(userId: string, dto: BookTripDto, entityManager: EntityManager) {
       type: 'trip_booking',
     },
   });
-
+await manager.update(Payment, { txRef: paymentReference }, { gateway: payment.gateway });
   return {
     intent,
     payment,

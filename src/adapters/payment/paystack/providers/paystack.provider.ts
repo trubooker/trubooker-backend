@@ -10,6 +10,7 @@ import {
   PaymentVerifyResponse,
   PayoutPayload,
 } from '../../../../types/interfaces';
+import { GatewayUnavailableError, isGatewayDown } from '../../gateway-errors';
 
 @Injectable()
 export class PaystackProvider implements IPaystack {
@@ -43,8 +44,12 @@ export class PaystackProvider implements IPaystack {
       });
       return data.data;
     } catch (error) {
-      this.logger.error('Paystack initiate payment error', error?.response?.data);
-      throw new Error(error?.response?.data?.message || 'Payment initiation failed');
+      // in initiatePayment catch:
+this.logger.error('Paystack initiate payment error', error?.response?.data ?? error?.message);
+if (isGatewayDown(error)) throw new GatewayUnavailableError('paystack', error?.message);
+throw new Error(error?.response?.data?.message || 'Payment initiation failed');
+      // this.logger.error('Paystack initiate payment error', error?.response?.data);
+      // throw new Error(error?.response?.data?.message || 'Payment initiation failed');
     }
   }
 
@@ -63,8 +68,11 @@ export class PaystackProvider implements IPaystack {
         customer: { email: tx.customer.email },
       };
     } catch (error) {
-      this.logger.error('Paystack verify payment error', error?.response?.data);
-      throw new Error(error?.response?.data?.message || 'Payment verification failed');
+      this.logger.error('Paystack verify payment error', error?.response?.data ?? error?.message);
+if (isGatewayDown(error)) throw new GatewayUnavailableError('paystack', error?.message);
+throw new Error(error?.response?.data?.message || 'Payment verification failed');
+      // this.logger.error('Paystack verify payment error', error?.response?.data);
+      // throw new Error(error?.response?.data?.message || 'Payment verification failed');
     }
   }
 

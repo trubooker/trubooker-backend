@@ -54,6 +54,7 @@ export default registerAs('common', () => ({
 
   payment: {
     gateway: process.env.PAYMENT_GATEWAY || 'paystack',
+    fallbackEnabled: process.env.PAYMENT_FALLBACK_ENABLED ?? 'true',
     paystack: {
       baseUrl: process.env.PAYSTACK_BASE_URL || 'https://api.paystack.co',
       secretKey: process.env.PAYSTACK_SECRET_KEY,

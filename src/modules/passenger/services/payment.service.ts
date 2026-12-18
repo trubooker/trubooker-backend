@@ -120,9 +120,12 @@ async initiatePayment(userId: string, dto: InitiatePaymentDto) {
       billingDetails: dto.billingDetails ?? {},
     },
   });
-
-  this.logger.log(`Payment initiated ${reference} for intent ${intent.bookingCode}`);
-  return { payment, ...gateway };
+    await this.paymentRepo.update(payment.id, { gateway: gateway.gateway });
+    payment.gateway = gateway.gateway;
+    this.logger.log(`Payment initiated ${reference} via ${gateway.gateway} for intent ${intent.bookingCode}`);
+    return { payment, ...gateway };
+  // this.logger.log(`Payment initiated ${reference} for intent ${intent.bookingCode}`);
+  // return { payment, ...gateway };
 }
 
   
@@ -177,7 +180,8 @@ async verifyPayment(
     // ── GUARD: never trust the webhook alone. Re-verify with the gateway. ──
     let verified;
     try {
-      verified = await this.paymentFactory.verifyPayment(reference);
+      //verified = await this.paymentFactory.verifyPayment(reference);
+      verified = await this.paymentFactory.verifyPayment(reference, payment.gateway ?? undefined);
     } catch (err) {
       this.logger.error(`Gateway verify failed for ref ${reference}: ${err?.message}`);
       return false; // transient → let the webhook retry

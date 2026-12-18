@@ -45,12 +45,14 @@ export default {
 
     // Payment
     PAYMENT_GATEWAY: Joi.string().valid('paystack', 'flutterwave').default('paystack'),
+    PAYMENT_FALLBACK_ENABLED: Joi.string().valid('true', 'false').default('true'),
     PAYSTACK_BASE_URL: optionalString,
     PAYSTACK_SECRET_KEY: optionalString,
     PAYSTACK_PUBLIC_KEY: optionalString,
     FLW_PUBLIC_KEY: optionalString,
     FLW_SECRET_KEY: optionalString,
     FLW_ENCRYPTION_KEY: optionalString,
+    FLW_WEBHOOK_HASH: optionalString,
 
     // KYC
     DOJAH_BASE_URL: optionalString,

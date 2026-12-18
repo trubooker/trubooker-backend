@@ -48,6 +48,9 @@ bookingIntentId: string;
   amount: number;
 
   @Column({ type: 'varchar', nullable: true })
+  gateway: string;
+
+  @Column({ type: 'varchar', nullable: true })
   paymentType: string;
 
   @Column({ type: 'varchar', nullable: true })

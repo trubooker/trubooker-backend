@@ -21,6 +21,24 @@ export class FlutterwaveProvider implements IFlutterwave {
     });
   }
 
+    async initiateRefund(reference: string, amount?: number): Promise<boolean> {
+    try {
+      // Flutterwave refunds use the numeric transaction id, so look it up from our tx_ref first
+      const { data: found } = await this.client.get('/transactions/verify_by_reference', {
+        params: { tx_ref: reference },
+      });
+      const id = found?.data?.id;
+      if (!id) throw new Error('Transaction not found');
+      const body: any = {};
+      if (amount) body.amount = amount;
+      const { data } = await this.client.post(`/transactions/${id}/refund`, body);
+      return data.status === 'success';
+    } catch (error) {
+      this.logger.error('Flutterwave refund error', error?.response?.data ?? error?.message);
+      throw new Error(error?.response?.data?.message || 'Refund failed');
+    }
+  }
+
   async initiatePayment(payload: PaymentInitiatePayload) {
     try {
       const { data } = await this.client.post('/payments', {

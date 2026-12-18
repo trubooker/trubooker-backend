@@ -17,6 +17,8 @@ import { Public } from '@shared/decorators/isPublic.decorator';
 import { SkipKillSwitch } from '@modules/kill-switch/kill-switch.guard';
 import { ServiceName } from '@shared/decorators/servicename.decorators';
 import { PaystackAdapter } from '@adapters/payment/paystack/paystack.adapter';
+import { FlutterwaveAdapter } from '@adapters/payment/flutterwave/flutterwave.adapter';
+
 import { Booking } from '@modules/core/entities/booking.entity';
 import { DocumentVerification } from '@modules/core/entities/document-verification.entity';
 import { Driver } from '@modules/core/entities/driver.entity';
@@ -39,8 +41,37 @@ export class WebhookController {
     @InjectRepository(Driver) private readonly driverRepo: Repository<Driver>,
       private readonly paymentService: PaymentService,   
      private readonly payoutService: PayoutService, 
+     private readonly flutterwaveAdapter: FlutterwaveAdapter,
   ) {}
 
+  //______________FlutterWave_________________________________________________
+  @Public()
+@SkipKillSwitch()
+@Post('flutterwave')
+@HttpCode(HttpStatus.OK)
+@ApiOperation({ summary: 'Flutterwave webhook (fallback gateway)' })
+async handleFlutterwave(@Headers('verif-hash') signature: string, @Body() body: any) {
+  if (!this.flutterwaveAdapter.verifyWebhookSignature('', signature)) {
+    this.logger.warn('Flutterwave webhook: invalid verif-hash — ignored');
+    return { received: false };
+  }
+
+  const event = body?.event ?? body?.['event.type'];
+  const data = body?.data ?? body;
+  const reference = data?.tx_ref;
+  if (!reference) return { received: true };
+
+  // verifyPayment() re-checks with Flutterwave itself, so the payload is never trusted
+  if (event === 'charge.completed' && data?.status === 'successful') {
+    await this.paymentService.verifyPayment(
+      reference,
+      data.payment_type ?? 'unknown',
+      data.created_at,
+      data.card ? [data.card] : [],
+    );
+  }
+  return { received: true };
+}
   // ─── Paystack ─────────────────────────────────────────────────────────────
 
   @Public()
