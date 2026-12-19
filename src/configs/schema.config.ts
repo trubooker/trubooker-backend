@@ -53,6 +53,7 @@ export default {
     FLW_SECRET_KEY: optionalString,
     FLW_ENCRYPTION_KEY: optionalString,
     FLW_WEBHOOK_HASH: optionalString,
+    PAYMENT_DEFAULT_CALLBACK_URL: optionalString,
 
     // KYC
     DOJAH_BASE_URL: optionalString,

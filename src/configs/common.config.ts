@@ -53,7 +53,8 @@ export default registerAs('common', () => ({
   },
 
   payment: {
-    gateway: process.env.PAYMENT_GATEWAY || 'paystack',
+    gateway: process.env.PAYMENT_GATEWAY || 'flutterwave',
+    defaultCallbackUrl: process.env.PAYMENT_DEFAULT_CALLBACK_URL,
     fallbackEnabled: process.env.PAYMENT_FALLBACK_ENABLED ?? 'true',
     paystack: {
       baseUrl: process.env.PAYSTACK_BASE_URL || 'https://api.paystack.co',

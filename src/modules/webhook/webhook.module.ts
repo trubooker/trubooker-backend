@@ -21,6 +21,7 @@ import { ExpoService } from '@modules/notification/services/expo.service';
 import { TripsModule } from '@modules/trip/trip.module';
 import { PassengerModule } from '@modules/passenger/passenger.module';
 import { DriverModule } from '@modules/driver/driver.module';
+import { PaymentCallbackController } from './controllers/payment-callback.controller';
 
 
 @Module({
@@ -40,7 +41,7 @@ import { DriverModule } from '@modules/driver/driver.module';
   PassengerModule,   
   DriverModule
   ],
-  controllers: [WebhookController],
+  controllers: [WebhookController, PaymentCallbackController],
   providers: [
     PaystackAdapter,      
     PaystackProvider,     

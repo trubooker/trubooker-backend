@@ -41,14 +41,18 @@ export class FlutterwaveProvider implements IFlutterwave {
 
   async initiatePayment(payload: PaymentInitiatePayload) {
     try {
-      const { data } = await this.client.post('/payments', {
-        tx_ref: payload.reference,
-        amount: payload.amount,
-        currency: 'NGN',
-        redirect_url: payload.callback_url,
-        customer: { email: payload.email },
-        meta: payload.metadata,
-      });
+      const redirectUrl =
+  payload.callback_url || this.configService.get<string>('common.payment.defaultCallbackUrl');
+
+   const { data } = await this.client.post('/payments', {
+  tx_ref: payload.reference,
+  amount: payload.amount,
+  currency: 'NGN',
+  redirect_url: redirectUrl,
+  customer: { email: payload.email },
+  customizations: { title: 'TruBooker' },
+  meta: payload.metadata,
+});
       return { authorization_url: data.data.link, access_code: data.data.link, reference: payload.reference };
     } catch (error) {
       this.logger.error('Flutterwave initiate error', error?.response?.data);
