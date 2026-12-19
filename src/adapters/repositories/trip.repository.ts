@@ -334,6 +334,7 @@ async createTrip(
     `(trip.bookingClosingDate IS NULL OR trip.bookingClosingTime IS NULL
       OR (trip.bookingClosingDate + trip.bookingClosingTime) > NOW())`,
   );
+  qb.andWhere(TRIP_NOT_PAST_SQL, { graceMinutes: this.graceMinutes });
 
   // Strictly AFTER the requested date, up to and including the window end.
   qb.andWhere('CAST(trip.departureDate AS DATE) > :fromDate', { fromDate: iso });
@@ -409,6 +410,7 @@ async createTrip(
       `(trip.bookingClosingDate IS NULL OR trip.bookingClosingTime IS NULL
         OR (trip.bookingClosingDate + trip.bookingClosingTime) > NOW())`,
     );
+     qb.andWhere(TRIP_NOT_PAST_SQL, { graceMinutes: this.graceMinutes });
 
     if (query.date) {
       const iso = this.normalizeDate(query.date);
@@ -761,6 +763,7 @@ async searchTripState(query: {
     `(trip.bookingClosingDate IS NULL OR trip.bookingClosingTime IS NULL
       OR (trip.bookingClosingDate + trip.bookingClosingTime) > NOW())`,
   );
+  qb.andWhere(TRIP_NOT_PAST_SQL, { graceMinutes: this.graceMinutes });
 
   if (status) {
     qb.andWhere('trip.status = :status', { status });
@@ -847,6 +850,8 @@ async searchTrips(query: {
       `(trip.bookingClosingDate IS NULL OR trip.bookingClosingTime IS NULL
         OR (trip.bookingClosingDate + trip.bookingClosingTime) > NOW())`,
     );
+    qb.andWhere(TRIP_NOT_PAST_SQL, { graceMinutes: this.graceMinutes });   // ← ADD (inside the if)
+
   }
  
   if (status) {

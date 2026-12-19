@@ -95,25 +95,46 @@ export class PaymentFactory {
     throw lastError ?? new Error('Payment verification failed');
   }
 
-  getBankList(): Promise<BankListItem[]> {
-    return this.adapter(this.primary).getBankList();
+    getBankList(): Promise<BankListItem[]> {
+    return this.paystackAdapter.getBankList(); // payouts run on Paystack, so use its bank codes
   }
 
-  nameEnquiry(account_number: string, bank_code: string): Promise<NameEnquiryResponse> {
-    return this.adapter(this.primary).nameEnquiry(account_number, bank_code);
+    nameEnquiry(account_number: string, bank_code: string): Promise<NameEnquiryResponse> {
+    return this.paystackAdapter.nameEnquiry(account_number, bank_code);
   }
 
-  /** Refund through the gateway that took the money; if unknown, try Paystack then Flutterwave. */
+   /** Refund through the gateway that took the money; if unknown, try the primary first, then the other. */
   async initiateRefund(reference: string, amount?: number, gateway?: string): Promise<boolean> {
-    if (gateway === PaymentGatewayEnum.FLUTTERWAVE) return this.flutterwaveAdapter.initiateRefund(reference, amount);
+    const first = (gateway as PaymentGatewayEnum) || this.primary;
+    const second =
+      first === PaymentGatewayEnum.FLUTTERWAVE ? PaymentGatewayEnum.PAYSTACK : PaymentGatewayEnum.FLUTTERWAVE;
     try {
-      return await this.paystackAdapter.initiateRefund(reference, amount);
+      return await this.adapter(first).initiateRefund(reference, amount);
     } catch (err) {
-      if (gateway) throw err;
-      this.logger.warn(`Paystack refund failed for ${reference}, trying Flutterwave`);
-      return this.flutterwaveAdapter.initiateRefund(reference, amount);
+      if (gateway) throw err; // we know where the money went, so don't try elsewhere
+      this.logger.warn(`${first} refund failed for ${reference}, trying ${second}`);
+      return this.adapter(second).initiateRefund(reference, amount);
     }
   }
+  // getBankList(): Promise<BankListItem[]> {
+  //   return this.adapter(this.primary).getBankList();
+  // }
+
+  // nameEnquiry(account_number: string, bank_code: string): Promise<NameEnquiryResponse> {
+  //   return this.adapter(this.primary).nameEnquiry(account_number, bank_code);
+  // }
+
+  /** Refund through the gateway that took the money; if unknown, try Paystack then Flutterwave. */
+  // async initiateRefund(reference: string, amount?: number, gateway?: string): Promise<boolean> {
+  //   if (gateway === PaymentGatewayEnum.FLUTTERWAVE) return this.flutterwaveAdapter.initiateRefund(reference, amount);
+  //   try {
+  //     return await this.paystackAdapter.initiateRefund(reference, amount);
+  //   } catch (err) {
+  //     if (gateway) throw err;
+  //     this.logger.warn(`Paystack refund failed for ${reference}, trying Flutterwave`);
+  //     return this.flutterwaveAdapter.initiateRefund(reference, amount);
+  //   }
+  // }
 }
 // import { Injectable, Logger } from '@nestjs/common';
 // import { ConfigService } from '@nestjs/config';
