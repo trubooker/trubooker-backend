@@ -134,7 +134,7 @@ async createTrip(
           reference,
           driverId: driver.id,
           status: TripStatus.PENDING,
-          //bookedSeats: 0,
+          bookedSeats: 0,
         });
 
         return await manager.save(Trip, trip);
