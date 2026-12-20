@@ -1,5 +1,22 @@
 import { Trip } from '@modules/core/entities/trip.entity';
 
+export function flattenPerson(p: any) {
+  if (!p) return p;
+  const u = p.user ?? {};
+  return {
+    ...p,
+    firstName: u.firstName,
+    lastName: u.lastName,
+    email: u.email,
+    phone: u.phone,
+    profileImage: u.profileImage,
+  };
+}
+
+export function pageMeta(page: number, limit: number, total: number) {
+  return { page, limit, total, pageCount: Math.max(1, Math.ceil(total / limit)) };
+}
+
 export function pickupCoords(trip: Trip): { lat: number; lng: number } | null {
   const raw: any = trip.departureLatlong;
   if (!Array.isArray(raw) || !raw.length) return null;

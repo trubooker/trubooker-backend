@@ -16,6 +16,7 @@ import {
 } from '../../../types/enums';
 import { ReportDriverNoShowDto } from '../dtos/no-show.dto';
 import { computeWindow, haversineMeters, pickupCoords } from '../no-show.helpers';
+import { flattenPerson, pageMeta } from '../no-show.helpers';
 
 /** Passenger may report this many minutes AFTER scheduled departure… */
 const MIN_WAIT_MINUTES = Number(process.env.DRIVER_NO_SHOW_MIN_WAIT_MINUTES ?? 15);
@@ -151,7 +152,8 @@ export class DriverNoShowService {
       skip: (page - 1) * limit,
       take: limit,
     });
-    return { data: rows.map((r) => this.withMapLink(r)), meta: { page, limit, total } };
+    return { data: rows.map((r) => this.withMapLink(r)), meta: pageMeta(page, limit, total) };
+    //return { data: rows.map((r) => this.withMapLink(r)), meta: { page, limit, total } };
   }
 
   async adminGet(id: string) {
@@ -238,14 +240,24 @@ export class DriverNoShowService {
   }
 
   // ───────────────────────── helpers ─────────────────────────
-
-  private withMapLink(r: DriverNoShowReport) {
-    return {
-      ...r,
-      mapUrl: `https://www.google.com/maps?q=${r.reportedLat},${r.reportedLng}`,
-      withinWindow: r.reportedAt >= r.windowOpensAt && r.reportedAt <= r.windowClosesAt,
-    };
-  }
+private withMapLink(r: DriverNoShowReport) {
+  return {
+    ...r,
+    driver: flattenPerson(r.driver),
+    passenger: flattenPerson(r.passenger),
+    latitude: r.reportedLat,
+    longitude: r.reportedLng,
+    mapUrl: `https://www.google.com/maps?q=${r.reportedLat},${r.reportedLng}`,
+    withinWindow: r.reportedAt >= r.windowOpensAt && r.reportedAt <= r.windowClosesAt,
+  };
+}
+  // private withMapLink(r: DriverNoShowReport) {
+  //   return {
+  //     ...r,
+  //     mapUrl: `https://www.google.com/maps?q=${r.reportedLat},${r.reportedLng}`,
+  //     withinWindow: r.reportedAt >= r.windowOpensAt && r.reportedAt <= r.windowClosesAt,
+  //   };
+  // }
 
   private async notifyPassenger(r: DriverNoShowReport, type: NotificationType, title: string, body: string) {
     try {

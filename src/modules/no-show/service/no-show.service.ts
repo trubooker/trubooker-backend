@@ -12,6 +12,7 @@ import {
   PaymentStatus, TicketStatus, TripStatus,
 } from '../../../types/enums';
 import { ReportNoShowDto } from '../dtos/no-show.dto';
+import { flattenPerson, pageMeta } from '../no-show.helpers';
 
 // /** Driver may only report this many minutes AFTER scheduled departure… */
 const MIN_WAIT_MINUTES = Number(process.env.NO_SHOW_MIN_WAIT_MINUTES ?? 15);
@@ -141,7 +142,8 @@ export class NoShowService {
       skip: (page - 1) * limit,
       take: limit,
     });
-    return { data: rows.map((r) => this.withMapLink(r)), meta: { page, limit, total } };
+    return { data: rows.map((r) => this.withMapLink(r)), meta: pageMeta(page, limit, total) };
+    //return { data: rows.map((r) => this.withMapLink(r)), meta: { page, limit, total } };
   }
 
   async adminGet(id: string) {
@@ -239,20 +241,25 @@ export class NoShowService {
     return Math.round(2 * R * Math.asin(Math.sqrt(a)));
   }
 
-  private withMapLink(r: NoShowReport) {
-    return {
-      ...r,
-      mapUrl: `https://www.google.com/maps?q=${r.reportedLat},${r.reportedLng}`,
-      withinWindow: r.reportedAt >= r.windowOpensAt && r.reportedAt <= r.windowClosesAt,
-    };
-  }
+  // private withMapLink(r: NoShowReport) {
+  //   return {
+  //     ...r,
+  //     mapUrl: `https://www.google.com/maps?q=${r.reportedLat},${r.reportedLng}`,
+  //     withinWindow: r.reportedAt >= r.windowOpensAt && r.reportedAt <= r.windowClosesAt,
+  //   };
+  // }
 
-//   private withMapLink(r: NoShowReport) {
-//   return {
-//     ...r,
-//     mapUrl: `https://www.google.com/maps?q=${r.reportedLat},${r.reportedLng}`,
-//   };
-// }
+private withMapLink(r: NoShowReport) {
+  return {
+    ...r,
+    driver: flattenPerson(r.driver),
+    passenger: flattenPerson(r.passenger),
+    latitude: r.reportedLat,
+    longitude: r.reportedLng,
+    mapUrl: `https://www.google.com/maps?q=${r.reportedLat},${r.reportedLng}`,
+    withinWindow: r.reportedAt >= r.windowOpensAt && r.reportedAt <= r.windowClosesAt,
+  };
+}
 
   private computeWindow(trip: Trip) {
     // Lagos is UTC+1 with no DST. Adjust if trips can be created in other zones.
