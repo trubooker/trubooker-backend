@@ -17,7 +17,7 @@ import { CouponService } from '@modules/coupon-referral/service/cupon.service';
 import { NotificationService } from '@modules/notification/services/notification.service';
 import { RandomnessUtil } from '@shared/utils/encryption/randomness.util';
 
-import { BookingStatus, EscrowStatus, NotificationType, PaymentStatus, TicketStatus, TripRequestStatus } from 'src/types/enums';
+import { BookingStatus, EscrowStatus, NotificationType, PaymentStatus, TicketStatus, TripRequestStatus, TripStatus } from 'src/types/enums';
 import { InitiatePaymentDto } from '../dtos/passanger.dto';
 import { RedisCacheService } from '@modules/cache/redis-cache.service';
 import { CACHE_KEYS, CACHE_TTL } from '@modules/cache/redis-cache.constants';
@@ -68,6 +68,10 @@ async initiatePayment(userId: string, dto: InitiatePaymentDto) {
 
   const trip = intent.trip;
   if (!trip) throw new NotFoundException('Trip not found for this booking');
+
+  // the driver may have cancelled between booking and payment
+if (![TripStatus.PENDING, TripStatus.ACTIVE].includes(trip.status))
+  throw new BadRequestException('This trip is no longer available, so it cannot be paid for');
 
   // fresh reference each time (gateways reject reused references once charged)
   const reference = this.randomness.generateReference('TRIP');

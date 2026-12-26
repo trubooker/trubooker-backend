@@ -330,6 +330,7 @@ async createTrip(
     .leftJoinAndSelect('trip.vehicle', 'vehicle');
 
   qb.andWhere("(trip.bookingStatus IS NULL OR trip.bookingStatus != 'closed')");
+  qb.andWhere('trip.status != :cancelledStatus', { cancelledStatus: TripStatus.CANCELLED });
   qb.andWhere(
     `(trip.bookingClosingDate IS NULL OR trip.bookingClosingTime IS NULL
       OR (trip.bookingClosingDate + trip.bookingClosingTime) > NOW())`,
@@ -339,6 +340,7 @@ async createTrip(
   // Strictly AFTER the requested date, up to and including the window end.
   qb.andWhere('CAST(trip.departureDate AS DATE) > :fromDate', { fromDate: iso });
   qb.andWhere('CAST(trip.departureDate AS DATE) <= :toDate', { toDate: toIso });
+  
 
   // Same departure town / district (uses where the trip REALLY departs when
   // known, else the address text) and the same arrival district.
@@ -1125,6 +1127,12 @@ async bookTrip(userId: string, dto: BookTripDto, entityManager: EntityManager) {
     relations: ['driver', 'driver.user', 'vehicle'],
   });
   if (!trip) throw new NotFoundException('Trip not found');
+
+  // ── only upcoming / active trips can be booked ──
+if (trip.status === TripStatus.CANCELLED)
+  throw new BadRequestException('This trip has been cancelled by the driver. Please choose another trip');
+if (![TripStatus.PENDING, TripStatus.ACTIVE].includes(trip.status))
+  throw new BadRequestException('This trip is no longer available for booking');
 
   // ── driver manually closed bookings ──
   if (trip.bookingStatus === 'closed')
