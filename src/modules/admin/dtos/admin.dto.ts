@@ -75,6 +75,13 @@ export class AdminListQueryDto {
   filter_by?: ReportFilter;
 }
 
+export class RefundRequestsQueryDto extends AdminListQueryDto {
+  @ApiPropertyOptional({ enum: ['passenger', 'driver'], description: 'Omit to list both' })
+  @IsOptional()
+  @IsString()
+  type?: string;
+}
+
 export class UpdateAdminProfileDto {
   @ApiPropertyOptional({ example: 'Emeka' })
   @IsOptional() @IsString() firstName?: string;

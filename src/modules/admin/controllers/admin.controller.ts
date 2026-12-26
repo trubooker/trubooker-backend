@@ -34,6 +34,7 @@ import {
   AdminListQueryDto,
   CreateCouponDto,
   DeclinePayoutDto,
+  RefundRequestsQueryDto,
   RejectDocumentDto,
   SuspendUserDto,
   UpdateAdminProfileDto,
@@ -953,7 +954,7 @@ getAgentsEarnings(@Query() query: AdminListQueryDto) {
 @AdminOnly()
 @Get('transactions/refund-requests')
 @ApiOperation({ summary: 'List refund requests' })
-getRefundRequests(@Query() query: AdminListQueryDto) {
+getRefundRequests(@Query() query: RefundRequestsQueryDto) {
   return this.broker.runUsecases([this.getRefundRequestsUsecase], { query });
 }
 

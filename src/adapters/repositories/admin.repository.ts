@@ -17,6 +17,7 @@ import {
   CouponStatus,
   CouponType,
   DocumentStatus,
+  NoShowStatus,
   KycStatus,
   PayoutStatus,
   TripStatus,
@@ -39,6 +40,8 @@ import { NotificationType } from 'src/types/enums';
 import { Notification } from '@modules/core/entities/notification.entity';
 import { Escrow } from '@modules/core/entities/escro.entity';
 import { ExpoService } from '@modules/notification/services/expo.service';
+import { DriverNoShowReport } from '@modules/core/entities/driver-no-show-report.entity';
+import { flattenPerson } from '@modules/no-show/no-show.helpers';
 
 @Injectable()
 export class AdminRepository extends Repository<Admin> {
@@ -61,6 +64,7 @@ export class AdminRepository extends Repository<Admin> {
     @InjectRepository(AgentReferral) private readonly agentReferralRepo: Repository<AgentReferral>,
     @InjectRepository(Referral) private readonly referralRepo: Repository<Referral>,
     @InjectRepository(AgentCommission) private readonly agentCommissionRepo: Repository<AgentCommission>,
+    @InjectRepository(DriverNoShowReport) private readonly driverNoShowRepo: Repository<DriverNoShowReport>,
     private readonly entityManager: EntityManager,
     private readonly paystackAdapter: PaystackAdapter,
     private readonly notificationService: NotificationService,
@@ -1815,6 +1819,123 @@ async updatePassword(
 
 
 
+// async getFinancialReport(query: {
+//   page?: number;
+//   limit?: number;
+//   filter_by?: 'daily' | 'monthly' | 'yearly';
+// } = {}) {
+//   const { page = 1, limit = 50, filter_by = 'monthly' } = query;
+//   const skip = (page - 1) * limit;
+//   const { start, end } = this.getReportRange(filter_by);
+  
+//   // SCALING NOTE:
+//   //  - bookings.amountPaid & escrow.platformFee are decimal(10,2) → treated as naira (no /100)
+//   //  - payouts.amount is stored in kobo → still /100 below
+//   // Confirm against a real DB row and flip if your data differs.
+
+//   // Pending withdrawals are point-in-time (current), so NOT date-filtered.
+//   const [
+//     totalAgentPendingWithdrawals,
+//     totalDriverPendingWithdrawals,
+//     totalPassengerPendingWithdrawals,
+//   ] = await Promise.all([
+//     this.payoutRepo.count({ where: { status: PayoutStatus.PENDING, payoutableType: 'agent' } }),
+//     this.payoutRepo.count({ where: { status: PayoutStatus.PENDING, payoutableType: 'driver' } }),
+//     this.payoutRepo.count({ where: { status: PayoutStatus.PENDING, payoutableType: 'passenger' } }),
+    
+//   ]);
+
+//   const [agentAmountResult, driverAmountResult, passengerAmountResult] = await Promise.all([
+//     this.payoutRepo.createQueryBuilder('p')
+//       .select('COALESCE(SUM(p.amount), 0)', 'total')
+//       .where('p.status = :status', { status: PayoutStatus.PENDING })
+//       .andWhere('p.payoutableType = :type', { type: 'agent' }).getRawOne(),
+//     this.payoutRepo.createQueryBuilder('p')
+//       .select('COALESCE(SUM(p.amount), 0)', 'total')
+//       .where('p.status = :status', { status: PayoutStatus.PENDING })
+//       .andWhere('p.payoutableType = :type', { type: 'driver' }).getRawOne(),
+//     this.payoutRepo.createQueryBuilder('p')
+//       .select('COALESCE(SUM(p.amount), 0)', 'total')
+//       .where('p.status = :status', { status: PayoutStatus.PENDING })
+//       .andWhere('p.payoutableType = :type', { type: 'passenger' }).getRawOne(),
+//   ]);
+
+//   // Platform earnings for the SELECTED period (was all-time before → mismatched revenue).
+//   // Filter by releasedAt because the fee is realized when escrow is released.
+//   const platformEarningResult = await this.escroRepository
+//     .createQueryBuilder('e')
+//     .select('COALESCE(SUM(e.platformFee), 0)', 'total')
+//     .where('e.status = :s', { s: 'released' })
+//     .andWhere('e.releasedAt BETWEEN :start AND :end', { start, end })
+//     .getRawOne();
+
+//   // Live gateway balance — don't let a Paystack outage break the report.
+//   let gatewayBalance: { balance: number; currency: string } | null = null;
+//   try {
+//     gatewayBalance = await this.paystackAdapter.checkBalance();
+//   } catch {
+//     gatewayBalance = null;
+//   }
+
+//   const recentPayouts = await this.payoutRepo.find({
+//     relations: ['driver.user', 'agent.user', 'beneficiary'],
+//     order: { createdAt: 'DESC' },
+//     skip,
+//     take: limit,
+//   });
+
+//   const allPayouts = recentPayouts.map((p) => ({
+//     id: p.id,
+//     type: 'payout',
+//     amount: Number(p.amount ?? 0) / 100, // payouts stored in kobo
+//     status: p.status,
+//     reference: p.reference,
+//     transfer_code: p.transferCode,
+//     reason: p.reason,
+//     paid_to: p.driver?.user
+//       ? {
+//           id: p.driver.user.id,
+//           first_name: p.driver.user.firstName,
+//           last_name: p.driver.user.lastName,
+//           email: p.driver.user.email,
+//           phone: p.driver.user.phone,
+//           profile_image: p.driver.user.profileImage,
+//         }
+//       : p.agent?.user
+//         ? {
+//             id: p.agent.user.id,
+//             first_name: p.agent.user.firstName,
+//             last_name: p.agent.user.lastName,
+//             email: p.agent.user.email,
+//             phone: p.agent.user.phone,
+//             profile_image: p.agent.user.profileImage,
+//           }
+//         : null,
+//     created_at: p.createdAt,
+//     updated_at: p.updatedAt,
+//   }));
+
+//   const revenue = await this.getRevenue(filter_by);
+
+//   return {
+//     filter_by,
+//     period: { start, end },
+//     total_agent_pending_withdrawals: totalAgentPendingWithdrawals,
+//     total_driver_pending_withdrawals: totalDriverPendingWithdrawals,
+//     total_passenger_pending_withdrawals: totalPassengerPendingWithdrawals,
+//     // pending amounts: payouts are kobo → /100
+//     total_agent_pending_withdrawals_amount: Number(agentAmountResult?.total ?? 0) / 100,
+//     total_driver_pending_withdrawals_amount: Number(driverAmountResult?.total ?? 0) / 100,
+//     total_passenger_pending_withdrawals_amount: Number(passengerAmountResult?.total ?? 0) / 100,
+//     platform_earnings: Number(platformEarningResult?.total ?? 0), // decimal → naira, no /100
+//     all_payouts: allPayouts,
+//     revenue,
+//     gateway_balance: gatewayBalance?.balance ?? null,
+//     gateway_balance_currency: gatewayBalance?.currency ?? null,
+//     gateway_balance_available: gatewayBalance !== null,
+//   };
+// }
+
 async getFinancialReport(query: {
   page?: number;
   limit?: number;
@@ -1826,6 +1947,7 @@ async getFinancialReport(query: {
 
   // SCALING NOTE:
   //  - bookings.amountPaid & escrow.platformFee are decimal(10,2) → treated as naira (no /100)
+  //  - driver_no_show_reports.amount is copied from bookings.amountPaid → naira (no /100)
   //  - payouts.amount is stored in kobo → still /100 below
   // Confirm against a real DB row and flip if your data differs.
 
@@ -1837,7 +1959,8 @@ async getFinancialReport(query: {
   ] = await Promise.all([
     this.payoutRepo.count({ where: { status: PayoutStatus.PENDING, payoutableType: 'agent' } }),
     this.payoutRepo.count({ where: { status: PayoutStatus.PENDING, payoutableType: 'driver' } }),
-    this.payoutRepo.count({ where: { status: PayoutStatus.PENDING, payoutableType: 'passenger' } }),
+    // Passenger refund requests live in driver_no_show_reports, not payouts
+    this.driverNoShowRepo.count({ where: { status: NoShowStatus.PENDING } }),
   ]);
 
   const [agentAmountResult, driverAmountResult, passengerAmountResult] = await Promise.all([
@@ -1849,10 +1972,9 @@ async getFinancialReport(query: {
       .select('COALESCE(SUM(p.amount), 0)', 'total')
       .where('p.status = :status', { status: PayoutStatus.PENDING })
       .andWhere('p.payoutableType = :type', { type: 'driver' }).getRawOne(),
-    this.payoutRepo.createQueryBuilder('p')
-      .select('COALESCE(SUM(p.amount), 0)', 'total')
-      .where('p.status = :status', { status: PayoutStatus.PENDING })
-      .andWhere('p.payoutableType = :type', { type: 'passenger' }).getRawOne(),
+    this.driverNoShowRepo.createQueryBuilder('r')
+      .select('COALESCE(SUM(r.amount), 0)', 'total')
+      .where('r.status = :status', { status: NoShowStatus.PENDING }).getRawOne(),
   ]);
 
   // Platform earnings for the SELECTED period (was all-time before → mismatched revenue).
@@ -1921,7 +2043,8 @@ async getFinancialReport(query: {
     // pending amounts: payouts are kobo → /100
     total_agent_pending_withdrawals_amount: Number(agentAmountResult?.total ?? 0) / 100,
     total_driver_pending_withdrawals_amount: Number(driverAmountResult?.total ?? 0) / 100,
-    total_passenger_pending_withdrawals_amount: Number(passengerAmountResult?.total ?? 0) / 100,
+    // passenger refund requests are already in naira → no /100
+    total_passenger_pending_withdrawals_amount: Number(passengerAmountResult?.total ?? 0),
     platform_earnings: Number(platformEarningResult?.total ?? 0), // decimal → naira, no /100
     all_payouts: allPayouts,
     revenue,
@@ -1930,7 +2053,6 @@ async getFinancialReport(query: {
     gateway_balance_available: gatewayBalance !== null,
   };
 }
-
 // ─── Revenue Graph (filter: daily | monthly | yearly) ─────────────────────
 
 async getRevenueGraph(filter: 'daily' | 'monthly' | 'yearly' = 'monthly') {
@@ -2122,42 +2244,91 @@ async getTransactionHistory(query: {
 async getRefundRequests(query: {
   page?: number;
   limit?: number;
-  type?: 'passenger' | 'driver';
+  type?: string;
+  status?: string;
   search?: string;
 }) {
-  const { page = 1, limit = 15, type, search } = query;
+  // Query params arrive as strings (the global ValidationPipe doesn't transform)
+  const page = Math.max(1, Number(query.page) || 1);
+  const limit = Math.max(1, Number(query.limit) || 15);
   const skip = (page - 1) * limit;
+  const { status, search } = query;
+  const type = ['passenger', 'driver'].includes(query.type) ? query.type : undefined; // anything else = both
 
-  const qb = this.payoutRepo
-    .createQueryBuilder('p')
-    .leftJoinAndSelect('p.driver', 'driver')
-    .leftJoinAndSelect('driver.user', 'driverUser')
-    .leftJoinAndSelect('p.beneficiary', 'beneficiary')
-    .addSelect(
-      'CASE WHEN p.status = :pendingStatus THEN 0 ELSE 1 END',
-      'status_order',
-    )
-    .where('p.payoutableType != :agentType', { agentType: 'agent' }) // exclude agents
-    .setParameter('pendingStatus', PayoutStatus.PENDING)
-    .orderBy('status_order', 'ASC')
-    .addOrderBy('p.createdAt', 'DESC')
-    .skip(skip)
-    .take(limit);
+  const params: any[] = [];
+  const bind = (value: any) => `$${params.push(value)}`;
+  const statusParam = status ? bind(status) : null;
+  const searchParam = search ? bind(`%${search}%`) : null;
 
-  if (type === 'passenger') {
-    qb.andWhere('p.payoutableType = :type', { type: 'passenger' });
-  } else if (type === 'driver') {
-    qb.andWhere('p.payoutableType = :type', { type: 'driver' });
+  const sources: string[] = [];
+
+  if (type !== 'driver') {
+    sources.push(`
+      SELECT r.id, 'driver_no_show' AS source, r.status, r."createdAt"
+      FROM driver_no_show_reports r
+      JOIN bookings b ON b.id = r."bookingId"
+      LEFT JOIN passengers ps ON ps.id = r."passengerId"
+      LEFT JOIN users u ON u.id = ps."userId"
+      WHERE r."deletedAt" IS NULL
+      ${statusParam ? `AND r.status = ${statusParam}` : ''}
+      ${searchParam ? `AND (b."bookingCode" ILIKE ${searchParam} OR b."paymentReference" ILIKE ${searchParam}
+        OR r.status ILIKE ${searchParam} OR r.reason ILIKE ${searchParam} OR u.email ILIKE ${searchParam}
+        OR CONCAT_WS(' ', u."firstName", u."lastName") ILIKE ${searchParam})` : ''}`);
   }
 
-  if (search) {
-    qb.andWhere(
-      '(p.reference ILIKE :search OR p.status ILIKE :search OR p.reason ILIKE :search)',
-      { search: `%${search}%` },
-    );
+  {
+    const typeFilter = type ? `= ${bind(type)}` : `<> 'agent'`;
+    sources.push(`
+      SELECT p.id, 'payout' AS source, p.status, p."createdAt"
+      FROM payouts p
+      WHERE p."deletedAt" IS NULL AND p."payoutableType" ${typeFilter}
+      ${statusParam ? `AND p.status = ${statusParam}` : ''}
+      ${searchParam ? `AND (p.reference ILIKE ${searchParam} OR p.status ILIKE ${searchParam}
+        OR p.reason ILIKE ${searchParam})` : ''}`);
   }
 
-  const [data, total] = await qb.getManyAndCount();
+  const union = sources.join(' UNION ALL ');
+  const [{ count }] = await this.entityManager.query(
+    `SELECT COUNT(*)::int AS count FROM (${union}) q`,
+    params,
+  );
+  const rows: { id: string; source: string }[] = await this.entityManager.query(
+    `SELECT id, source FROM (${union}) q
+     ORDER BY CASE WHEN status = 'pending' THEN 0 ELSE 1 END, "createdAt" DESC, id
+     LIMIT $${params.length + 1} OFFSET $${params.length + 2}`,
+    [...params, limit, skip],
+  );
+
+  const idsOf = (source: string) => rows.filter((r) => r.source === source).map((r) => r.id);
+  const [reports, payouts] = await Promise.all([
+    this.driverNoShowRepo.find({
+      where: { id: In(idsOf('driver_no_show')) },
+      relations: ['booking', 'trip', 'driver', 'driver.user', 'passenger', 'passenger.user'],
+    }),
+    this.payoutRepo.find({
+      where: { id: In(idsOf('payout')) },
+      relations: ['driver', 'driver.user', 'beneficiary'],
+    }),
+  ]);
+
+  const byId = new Map<string, any>();
+  payouts.forEach((p) => byId.set(p.id, { ...p, source: 'payout' }));
+  reports.forEach((r) =>
+    byId.set(r.id, {
+      ...r,
+      source: 'driver_no_show',
+      // Same field names as a payout row, so the admin table can render both
+      payoutableType: 'passenger',
+      payoutableId: r.passengerId,
+      reference: r.booking?.bookingCode,
+      reason: r.reason ?? 'driver_no_show',
+      narration: r.passengerNote,
+      driver: flattenPerson(r.driver),
+      passenger: flattenPerson(r.passenger),
+    }),
+  );
+
+  const data = rows.map((r) => byId.get(r.id)).filter(Boolean);
 
   const pagedDto = new PagedDto();
   pagedDto.data = data;
@@ -2166,13 +2337,67 @@ async getRefundRequests(query: {
     limit,
     count: data.length,
     previousPage: page > 1 ? page - 1 : false,
-    nextPage: skip + limit < total ? page + 1 : false,
-    pageCount: Math.ceil(total / limit),
-    totalRecords: total,
+    nextPage: skip + limit < count ? page + 1 : false,
+    pageCount: Math.ceil(count / limit),
+    totalRecords: count,
   };
 
   return pagedDto;
 }
+// async getRefundRequests(query: {
+//   page?: number;
+//   limit?: number;
+//   type?: 'passenger' | 'driver';
+//   search?: string;
+// }) {
+//   const { page = 1, limit = 15, type, search } = query;
+//   const skip = (page - 1) * limit;
+
+//   const qb = this.payoutRepo
+//     .createQueryBuilder('p')
+//     .leftJoinAndSelect('p.driver', 'driver')
+//     .leftJoinAndSelect('driver.user', 'driverUser')
+//     .leftJoinAndSelect('p.beneficiary', 'beneficiary')
+//     .addSelect(
+//       'CASE WHEN p.status = :pendingStatus THEN 0 ELSE 1 END',
+//       'status_order',
+//     )
+//     .where('p.payoutableType != :agentType', { agentType: 'agent' }) // exclude agents
+//     .setParameter('pendingStatus', PayoutStatus.PENDING)
+//     .orderBy('status_order', 'ASC')
+//     .addOrderBy('p.createdAt', 'DESC')
+//     .skip(skip)
+//     .take(limit);
+
+//   if (type === 'passenger') {
+//     qb.andWhere('p.payoutableType = :type', { type: 'passenger' });
+//   } else if (type === 'driver') {
+//     qb.andWhere('p.payoutableType = :type', { type: 'driver' });
+//   }
+
+//   if (search) {
+//     qb.andWhere(
+//       '(p.reference ILIKE :search OR p.status ILIKE :search OR p.reason ILIKE :search)',
+//       { search: `%${search}%` },
+//     );
+//   }
+
+//   const [data, total] = await qb.getManyAndCount();
+
+//   const pagedDto = new PagedDto();
+//   pagedDto.data = data;
+//   pagedDto.meta = {
+//     page,
+//     limit,
+//     count: data.length,
+//     previousPage: page > 1 ? page - 1 : false,
+//     nextPage: skip + limit < total ? page + 1 : false,
+//     pageCount: Math.ceil(total / limit),
+//     totalRecords: total,
+//   };
+
+//   return pagedDto;
+// }
 
 // ─── Drivers Earnings ─────────────────────────────────────────────────────────
 

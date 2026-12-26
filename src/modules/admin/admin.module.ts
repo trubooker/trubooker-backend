@@ -129,6 +129,7 @@ import { NoVehicleUploadedUsecase } from './usecases/noVehicleUploaded.usecase';
 import { AcGrantsModule } from '@shared/access-control/ac-grants.module';
 import { DeleteUserUsecase } from './usecases/deleteuser.usecase';
 import { DeleteVehicleDocUsecase } from './usecases/deletevehicledoc.usecase';
+import { DriverNoShowReport } from '@modules/core/entities/driver-no-show-report.entity';
 
 const USECASES = [
   
@@ -220,6 +221,7 @@ const USECASES = [
       Passenger,
       Agent,
       Escrow,
+      DriverNoShowReport,
       Beneficiary,
       Vehicle,
       Permission,

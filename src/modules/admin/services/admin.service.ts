@@ -188,7 +188,7 @@ async getFinancialReport(query: {
     return await this.adminRepo.getTransactionHistory(query)
   }
 
-  async getRefundRequests(query: { page?: number; limit?: number }){
+  async getRefundRequests(query: { page?: number; limit?: number; type?: string; status?: string; search?: string }){
     return await this.adminRepo.getRefundRequests(query)
   }
 
