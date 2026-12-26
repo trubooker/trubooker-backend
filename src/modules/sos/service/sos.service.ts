@@ -40,18 +40,100 @@ export class SosService {
    * request body), so it can't be spoofed. Optional context (trip, message)
    * must never make an emergency request fail.
    */
-  async trigger(userId: string, dto: TriggerSosDto) {
-    const user = await this.userRepo.findOne({ where: { id: userId } });
-    if (!user) throw new NotFoundException('User not found');
+  // async trigger(userId: string, dto: TriggerSosDto) {
+  //   const user = await this.userRepo.findOne({ where: { id: userId } });
+  //   if (!user) throw new NotFoundException('User not found');
 
-    const lat = Number(dto.latitude);
-    const lng = Number(dto.longitude);
-    const accuracy = dto.accuracy != null ? Number(dto.accuracy) : null;
-    const message = dto.message?.trim() || null;
-    const now = new Date();
+  //   const lat = Number(dto.latitude);
+  //   const lng = Number(dto.longitude);
+  //   const accuracy = dto.accuracy != null ? Number(dto.accuracy) : null;
+  //   const message = dto.message?.trim() || null;
+  //   const now = new Date();
+
+  //   // Still-open alert from this user? Update its position rather than spam.
+  //   const open = await this.alertRepo.findOne({
+  //     where: {
+  //       userId,
+  //       status: In(OPEN_STATUSES),
+  //       createdAt: MoreThan(new Date(now.getTime() - REUSE_WINDOW_MINUTES * 60_000)),
+  //     },
+  //     order: { createdAt: 'DESC' },
+  //   });
+
+  //   if (open) {
+  //     const trail: SosLocationPoint[] = [
+  //       ...(open.locationTrail ?? []),
+  //       {
+  //         lat: Number(open.latitude),
+  //         lng: Number(open.longitude),
+  //         accuracy: open.accuracyMeters,
+  //         at: open.lastLocationAt.toISOString(),
+  //       },
+  //     ].slice(-MAX_TRAIL_POINTS);
+
+  //     open.latitude = lat;
+  //     open.longitude = lng;
+  //     open.accuracyMeters = accuracy;
+  //     open.lastLocationAt = now;
+  //     open.locationTrail = trail;
+  //     if (message) open.message = message;
+  //     open.updatedBy = userId;
+
+  //     const updated = await this.alertRepo.save(open);
+  //     return { ...this.withMapLink(updated), isUpdate: true };
+  //   }
+
+  //   const tripId = await this.resolveTripId(dto.tripId);
+
+  //   const alert = await this.alertRepo.save(
+  //     this.alertRepo.create({
+  //       userId,
+  //       userRole: user.role,
+  //       fullName: `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim() || user.email,
+  //       phone: user.phone ?? null,
+  //       email: user.email ?? null,
+  //       tripId,
+  //       message,
+  //       latitude: lat,
+  //       longitude: lng,
+  //       accuracyMeters: accuracy,
+  //       lastLocationAt: now,
+  //       locationTrail: null,
+  //       status: SosStatus.ACTIVE,
+  //       createdBy: userId,
+  //     }),
+  //   );
+
+  //   // Fire-and-forget: alerting admins must not delay the user's response.
+  //   void this.notifyAdmins(
+  //     alert,
+  //     'SOS alert',
+  //     `${alert.fullName} (${alert.userRole}) pressed the SOS button.` +
+  //       (alert.message ? ` "${alert.message}"` : ''),
+  //   );
+
+  //   return { ...this.withMapLink(alert), isUpdate: false };
+  // }
+
+  async trigger(userId: string, dto: TriggerSosDto) {
+  const user = await this.userRepo.findOne({ where: { id: userId } });
+  if (!user) throw new NotFoundException('User not found');
+
+  const lat = Number(dto.latitude);
+  const lng = Number(dto.longitude);
+  const accuracy = dto.accuracy != null ? Number(dto.accuracy) : null;
+  const message = dto.message?.trim() || null;
+  const now = new Date();
+
+  const tripId = await this.resolveTripId(dto.tripId);
+
+  // The lock makes rapid double-taps from one user wait for each other. Without
+  // it, both can miss the open alert and create two.
+  const { alert, isUpdate } = await this.alertRepo.manager.transaction(async (em) => {
+    await em.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`sos:${userId}`]);
 
     // Still-open alert from this user? Update its position rather than spam.
-    const open = await this.alertRepo.findOne({
+    const open = await em.findOne(SosAlert, {
       where: {
         userId,
         status: In(OPEN_STATUSES),
@@ -79,14 +161,12 @@ export class SosService {
       if (message) open.message = message;
       open.updatedBy = userId;
 
-      const updated = await this.alertRepo.save(open);
-      return { ...this.withMapLink(updated), isUpdate: true };
+      return { alert: await em.save(SosAlert, open), isUpdate: true };
     }
 
-    const tripId = await this.resolveTripId(dto.tripId);
-
-    const alert = await this.alertRepo.save(
-      this.alertRepo.create({
+    const created = await em.save(
+      SosAlert,
+      em.create(SosAlert, {
         userId,
         userRole: user.role,
         fullName: `${user.firstName ?? ''} ${user.lastName ?? ''}`.trim() || user.email,
@@ -103,17 +183,21 @@ export class SosService {
         createdBy: userId,
       }),
     );
+    return { alert: created, isUpdate: false };
+  });
 
-    // Fire-and-forget: alerting admins must not delay the user's response.
-    void this.notifyAdmins(
-      alert,
-      'SOS alert',
-      `${alert.fullName} (${alert.userRole}) pressed the SOS button.` +
-        (alert.message ? ` "${alert.message}"` : ''),
-    );
+  if (isUpdate) return { ...this.withMapLink(alert), isUpdate };
 
-    return { ...this.withMapLink(alert), isUpdate: false };
-  }
+  // Fire-and-forget: alerting admins must not delay the user's response.
+  void this.notifyAdmins(
+    alert,
+    'SOS alert',
+    `${alert.fullName} (${alert.userRole}) pressed the SOS button.` +
+      (alert.message ? ` "${alert.message}"` : ''),
+  );
+
+  return { ...this.withMapLink(alert), isUpdate };
+}
 
   async listMine(userId: string) {
     const rows = await this.alertRepo.find({

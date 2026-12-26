@@ -379,8 +379,8 @@ async getVehicleUploadedCount() {
 @UseGuards(JwtAuthGuard, RolesGuard)
 @AdminOnly()
 @Get('notify/activity')
-async getAdminNotificationActivity(@Query() query: AdminNotificationActivityQueryDto) {
-  return this.broker.runUsecases([this.getAdminNotificationActivityUsecase], query);
+async getAdminNotificationActivity(@Query() query: AdminNotificationActivityQueryDto,@AuthUser() user: any,) {
+  return this.broker.runUsecases([this.getAdminNotificationActivityUsecase], {...query,adminId: user.sub});
 }
 
 

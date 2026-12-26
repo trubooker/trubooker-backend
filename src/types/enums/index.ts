@@ -180,6 +180,7 @@ export enum John {
 }
 
 export interface AdminNotificationActivityQuery {
+  adminId: string;
   page?: number;
   limit?: number;
   role?: UserRole; // driver | passenger | agent

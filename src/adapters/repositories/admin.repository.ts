@@ -2105,13 +2105,14 @@ async getRevenueGraph(filter: 'daily' | 'monthly' | 'yearly' = 'monthly') {
 async getNotificationActivityForAdmin(
   query: AdminNotificationActivityQuery,
 ): Promise<PagedDto<any>> {
-  const { page = 1, limit = 20, role, type, search, isRead, startDate, endDate } = query;
+  const { page = 1, limit = 20, adminId, role, type, search, isRead, startDate, endDate } = query;
   const skip = (page - 1) * limit;
 
   const qb = this.notificationRepository.createQueryBuilder('notification')
     .leftJoin('notification.user', 'user')
     .leftJoin('notification.admin', 'admin')
     .select('notification.id', 'id')
+    .addSelect('admin.role', 'adminRole')
     .addSelect('notification.title', 'title')
     .addSelect('notification.body', 'body')
     .addSelect('notification.type', 'type')
@@ -2127,6 +2128,7 @@ async getNotificationActivityForAdmin(
     .addSelect('admin.lastName', 'adminLastName')
     .orderBy('notification.createdAt', 'DESC')
     .addSelect('admin.role', 'adminRole')
+    .where('(notification.adminId IS NULL OR notification.adminId = :adminId)', { adminId });
 
   if (role) {
     qb.andWhere('user.role = :role', { role });
