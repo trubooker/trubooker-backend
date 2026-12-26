@@ -51,4 +51,10 @@ export class AdminNotificationActivityQueryDto {
   @IsOptional()
   @IsDateString()
   endDate?: string;
+
+  /** true = only the logged-in admin's own notifications */
+@IsOptional()
+@IsIn(['true', 'false'])
+mine?: string;
+
 }

@@ -2105,7 +2105,12 @@ async getRevenueGraph(filter: 'daily' | 'monthly' | 'yearly' = 'monthly') {
 async getNotificationActivityForAdmin(
   query: AdminNotificationActivityQuery,
 ): Promise<PagedDto<any>> {
-  const { page = 1, limit = 20, adminId, role, type, search, isRead, startDate, endDate } = query;
+  const { adminId, mine, role, type, search, isRead, startDate, endDate } = query;
+// Query params arrive as strings (the global ValidationPipe doesn't transform)
+const page = Math.max(1, Number(query.page) || 1);
+const limit = Math.min(100, Math.max(1, Number(query.limit) || 20));
+  // const { page = 1, limit = 20, adminId, role, type, search, isRead, startDate, endDate } = query;
+  //const skip = (page - 1) * limit;
   const skip = (page - 1) * limit;
 
   const qb = this.notificationRepository.createQueryBuilder('notification')
@@ -2136,9 +2141,15 @@ async getNotificationActivityForAdmin(
   if (type) {
     qb.andWhere('notification.type = :type', { type });
   }
-  if (typeof isRead === 'boolean') {
-    qb.andWhere('notification.isRead = :isRead', { isRead });
-  }
+  if (mine === 'true') {
+  qb.andWhere('notification.adminId = :adminId', { adminId });
+}
+if (isRead !== undefined) {
+  qb.andWhere('notification.isRead = :isRead', { isRead: String(isRead) === 'true' });
+}
+  // if (typeof isRead === 'boolean') {
+  //   qb.andWhere('notification.isRead = :isRead', { isRead });
+  // }
   if (search) {
     qb.andWhere(
       '(notification.title ILIKE :search OR notification.body ILIKE :search)',

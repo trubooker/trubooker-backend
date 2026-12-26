@@ -189,6 +189,7 @@ export interface AdminNotificationActivityQuery {
   isRead?: boolean;
   startDate?: string;
   endDate?: string;
+  mine?: string; // 'true' = only that admin's own notifications
 }
 
 export enum TransactionType {
