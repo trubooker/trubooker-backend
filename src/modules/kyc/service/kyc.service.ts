@@ -28,6 +28,11 @@ import { RandomnessUtil } from '@shared/utils/encryption/randomness.util';
 import { ConfigService } from '@nestjs/config';
 import { Vehicle } from '@modules/core/entities/vehicle.entity';
 import { SmsFactory } from '@adapters/sms/sms.factory';
+import {
+  currentDocuments,
+  licenseApprovedUpdate,
+  licenseRejectedUpdate,
+} from '@shared/utils/kyc/license-state.util';
 
 @Injectable()
 export class KycService {
@@ -57,10 +62,16 @@ export class KycService {
    */
   async getDriverKycStatus(userId: string) {
     const driver = await this.getDriverOrThrow(userId);
-    const documents = await this.docRepo.find({
-      where: { driverId: driver.id },
-      order: { createdAt: 'DESC' },
-    });
+    // const documents = await this.docRepo.find({
+    //   where: { driverId: driver.id },
+    //   order: { createdAt: 'DESC' },
+    // });
+    const documents = currentDocuments(
+  await this.docRepo.find({
+    where: { driverId: driver.id },
+    order: { createdAt: 'DESC' },
+  }),
+);
 
     return {
       kycStatus: driver.kycComplete,
@@ -186,7 +197,9 @@ async sendPhoneOtp(userId: string) {
 // }
 
 async verifyDriverLicense(userId: string, dto: VerifyDriverLicenseDto) {
+  
   const driver = await this.getDriverOrThrow(userId);
+  
   if (driver.licenseVerified) {
     throw new ConflictException("Driver's license is already verified");
   }
@@ -194,22 +207,48 @@ async verifyDriverLicense(userId: string, dto: VerifyDriverLicenseDto) {
   const { driversLicense } = dto;
 
   if (!driversLicense) throw new BadRequestException('Drivers license image is required');
+const { rejectionReason, rejectedAt, ...licenseData } = driver.licenseData ?? {};
 
   // Mark processing so GET /kyc/status reflects it immediately.
+  // await this.driverRepo.update(driver.id, {
+  //   licenseData: {
+  //     ...(driver.licenseData ?? {}),
+  //     driverLicense: driversLicense,
+  //     verificationState: 'processing',
+  //     submittedAt: new Date().toISOString(),
+  //   } as Record<string, any>,
+  // });
   await this.driverRepo.update(driver.id, {
-    licenseData: {
-      ...(driver.licenseData ?? {}),
-      driverLicense: driversLicense,
-      verificationState: 'processing',
-      submittedAt: new Date().toISOString(),
-    } as Record<string, any>,
-  });
+  reason: null,
+  licenseData: {
+    ...licenseData,
+    ...(licenseData.documents?.license && {
+      documents: {
+        ...licenseData.documents,
+        license: {
+          ...licenseData.documents.license,
+          documentUrl: driversLicense,
+          status: DocumentStatus.PENDING,
+          rejectionReason: null,
+          updatedAt: new Date().toISOString(),
+        },
+      },
+    }),
+    driverLicense: driversLicense,
+    verificationState: 'processing',
+    submittedAt: new Date().toISOString(),
+  } as Record<string, any>,
+});
   await this.recalculateDriverKycStatus(driver.id); // → IN_PROGRESS
 
+const existingLicenseDoc = await this.docRepo.findOne({
+  where: { driverId: driver.id, documentType: 'license' },
+  order: { updatedAt: 'DESC' },
+});
   
-  const existingLicenseDoc = await this.docRepo.findOne({
-    where: { driverId: driver.id, documentType: 'license' },
-  });
+  // const existingLicenseDoc = await this.docRepo.findOne({
+  //   where: { driverId: driver.id, documentType: 'license' },
+  // });
   if (existingLicenseDoc) {
     await this.docRepo.update(existingLicenseDoc.id, {
       documentUrl: driversLicense,
@@ -320,85 +359,160 @@ async uploadDriverDocument(
     this.logger.log(`Vehicle ${vehicle.id} updated with driver licence for driver ${driverId}`);
   }
 
-  async finalizeLicenseVerified(driverId: string, entity: Record<string, any>): Promise<void> {
-    const driver = await this.driverRepo.findOne({ where: { id: driverId } , relations:['user']});
-    if (!driver) return;
+//   async finalizeLicenseVerified(driverId: string, entity: Record<string, any>): Promise<void> {
+//     const driver = await this.driverRepo.findOne({ where: { id: driverId } , relations:['user']});
+//     if (!driver) return;
 
-    await this.driverRepo.update(driverId, {
-      licenseVerified: true,
-      licenseVerifiedAt: new Date(),
-      licenseData: {
-        ...(driver.licenseData ?? {}),
-        ...entity,
-        verificationState: 'verified',
-        verifiedAt: new Date().toISOString(),
-      } as Record<string, any>,
-    });
+//     await this.driverRepo.update(driverId, {
+//       licenseVerified: true,
+//       licenseVerifiedAt: new Date(),
+//       licenseData: {
+//         ...(driver.licenseData ?? {}),
+//         ...entity,
+//         verificationState: 'verified',
+//         verifiedAt: new Date().toISOString(),
+//       } as Record<string, any>,
+//     });
 
-    const licenseDoc = await this.docRepo.findOne({
-      where: { driverId, documentType: 'license' },
-    });
-    if (licenseDoc) {
-      await this.docRepo.update(licenseDoc.id, {
-        status: DocumentStatus.APPROVED,
-        rejectionReason: null,
-      });
-    }
+//     const licenseDoc = await this.docRepo.findOne({
+//       where: { driverId, documentType: 'license' },
+//     });
+//     if (licenseDoc) {
+//       await this.docRepo.update(licenseDoc.id, {
+//         status: DocumentStatus.APPROVED,
+//         rejectionReason: null,
+//       });
+//     }
 
-    await this.recalculateDriverKycStatus(driverId);
+//     await this.recalculateDriverKycStatus(driverId);
 
-try {
-  await this.notificationService.notify({
-    userId: driver.userId,
-    title: 'Licence Verified',
-    body: `${driver.user?.firstName ?? ''}, your driver's licence has been verified successfully.`,
-    type: NotificationType.DOCUMENT_APPROVED,
-    data: { driverId },
+// try {
+//   await this.notificationService.notify({
+//     userId: driver.userId,
+//     title: 'Licence Verified',
+//     body: `${driver.user?.firstName ?? ''}, your driver's licence has been verified successfully.`,
+//     type: NotificationType.DOCUMENT_APPROVED,
+//     data: { driverId },
+//   });
+// } catch (err) {
+//   this.logger.warn(`Notify failed for driver ${driverId}: ${err.message}`);
+// }
+//   }
+
+//   async finalizeLicenseRejected(driverId: string, reason: string): Promise<void> {
+//     const driver = await this.driverRepo.findOne({ where: { id: driverId }, relations:['user'] });
+//     if (!driver) return;
+
+//     await this.driverRepo.update(driverId, {
+//       licenseVerified: false,
+//       reason,
+//       licenseData: {
+//         ...(driver.licenseData ?? {}),
+//         verificationState: 'rejected',
+//         rejectionReason: reason,
+//         rejectedAt: new Date().toISOString(),
+//       } as Record<string, any>,
+//     });
+
+//     const licenseDoc = await this.docRepo.findOne({
+//       where: { driverId, documentType: 'license' },
+//     });
+//     if (licenseDoc) {
+//       await this.docRepo.update(licenseDoc.id, {
+//         status: DocumentStatus.REJECTED,
+//         rejectionReason: reason,
+//       });
+//     }
+
+//     await this.recalculateDriverKycStatus(driverId);
+
+// try {
+//   await this.notificationService.notify({
+//     userId: driver.userId,
+//     title: 'Licence Verified',
+//     body: `${driver.user?.firstName ?? ''}, your driver's licence has been verified successfully.`,
+//     type: NotificationType.DOCUMENT_APPROVED,
+//     data: { driverId },
+//   });
+// } catch (err) {
+//   this.logger.warn(`Notify failed for driver ${driverId}: ${err.message}`);
+// }
+//   }
+
+
+async finalizeLicenseVerified(driverId: string, entity: Record<string, any>): Promise<void> {
+  const driver = await this.driverRepo.findOne({ where: { id: driverId }, relations: ['user'] });
+  if (!driver) return;
+
+  const licenseDoc = await this.docRepo.findOne({
+    where: { driverId, documentType: 'license' },
+    order: { updatedAt: 'DESC' },
   });
-} catch (err) {
-  this.logger.warn(`Notify failed for driver ${driverId}: ${err.message}`);
-}
+
+  await this.driverRepo.update(driverId, licenseApprovedUpdate(driver, licenseDoc, entity));
+
+  if (licenseDoc) {
+    await this.docRepo.update(licenseDoc.id, {
+      status: DocumentStatus.APPROVED,
+      rejectionReason: null,
+    });
   }
 
-  async finalizeLicenseRejected(driverId: string, reason: string): Promise<void> {
-    const driver = await this.driverRepo.findOne({ where: { id: driverId }, relations:['user'] });
-    if (!driver) return;
+  await this.recalculateDriverKycStatus(driverId);
 
-    await this.driverRepo.update(driverId, {
-      licenseVerified: false,
-      reason,
-      licenseData: {
-        ...(driver.licenseData ?? {}),
-        verificationState: 'rejected',
-        rejectionReason: reason,
-        rejectedAt: new Date().toISOString(),
-      } as Record<string, any>,
+  try {
+    await this.notificationService.notify({
+      userId: driver.userId,
+      title: 'Licence Verified',
+      body: `${driver.user?.firstName ?? ''}, your driver's licence has been verified successfully.`,
+      type: NotificationType.DOCUMENT_APPROVED,
+      data: { driverId },
     });
-
-    const licenseDoc = await this.docRepo.findOne({
-      where: { driverId, documentType: 'license' },
-    });
-    if (licenseDoc) {
-      await this.docRepo.update(licenseDoc.id, {
-        status: DocumentStatus.REJECTED,
-        rejectionReason: reason,
-      });
-    }
-
-    await this.recalculateDriverKycStatus(driverId);
-
-try {
-  await this.notificationService.notify({
-    userId: driver.userId,
-    title: 'Licence Verified',
-    body: `${driver.user?.firstName ?? ''}, your driver's licence has been verified successfully.`,
-    type: NotificationType.DOCUMENT_APPROVED,
-    data: { driverId },
-  });
-} catch (err) {
-  this.logger.warn(`Notify failed for driver ${driverId}: ${err.message}`);
-}
+  } catch (err) {
+    this.logger.warn(`Notify failed for driver ${driverId}: ${err.message}`);
   }
+}
+
+async finalizeLicenseRejected(driverId: string, reason: string): Promise<void> {
+  const driver = await this.driverRepo.findOne({ where: { id: driverId }, relations: ['user'] });
+  if (!driver) return;
+
+  // Submissions are only accepted while unverified, so a verified driver here
+  // means an admin approved the licence while this job was queued or retrying.
+  // The late automatic result must not overwrite that decision.
+  if (driver.licenseVerified) {
+    this.logger.warn(`Ignoring late licence rejection for verified driver ${driverId}: ${reason}`);
+    return;
+  }
+
+  const licenseDoc = await this.docRepo.findOne({
+    where: { driverId, documentType: 'license' },
+    order: { updatedAt: 'DESC' },
+  });
+
+  await this.driverRepo.update(driverId, licenseRejectedUpdate(driver, reason, licenseDoc));
+
+  if (licenseDoc) {
+    await this.docRepo.update(licenseDoc.id, {
+      status: DocumentStatus.REJECTED,
+      rejectionReason: reason,
+    });
+  }
+
+  await this.recalculateDriverKycStatus(driverId);
+
+  try {
+    await this.notificationService.notify({
+      userId: driver.userId,
+      title: 'Licence Rejected',
+      body: `${driver.user?.firstName ?? ''}, your driver's licence could not be verified: ${reason}. Please upload it again.`,
+      type: NotificationType.DOCUMENT_REJECTED,
+      data: { driverId },
+    });
+  } catch (err) {
+    this.logger.warn(`Notify failed for driver ${driverId}: ${err.message}`);
+  }
+}
 
   /**
    * Recalculate and persist driver KYC status after any verification step.

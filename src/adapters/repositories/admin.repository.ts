@@ -42,6 +42,13 @@ import { Escrow } from '@modules/core/entities/escro.entity';
 import { ExpoService } from '@modules/notification/services/expo.service';
 import { DriverNoShowReport } from '@modules/core/entities/driver-no-show-report.entity';
 import { flattenPerson } from '@modules/no-show/no-show.helpers';
+import {
+  currentDocuments,
+  isLicenseDocumentType,
+  licenseApprovedUpdate,
+  licenseRejectedUpdate,
+} from '@shared/utils/kyc/license-state.util';
+
 
 @Injectable()
 export class AdminRepository extends Repository<Admin> {
@@ -1029,6 +1036,39 @@ async deleteVehicleDocument(
 
 
 
+// async updateDriverDocuments(
+//   documentId: string,
+//   data: Partial<DocumentVerification>,
+// ): Promise<{ message: string; updated: number }> {
+//   const document = await this.docRepo.findOne({ where: { id: documentId } });
+//   if (!document) throw new NotFoundException('Document not found');
+
+//   return this.entityManager.transaction(async (manager) => {
+//     const result = await manager.update(DocumentVerification, { id: documentId }, data);
+
+//     const driver = await manager.findOne(Driver, { where: { id: document.driverId } });
+//     if (driver) {
+//       const licenseData = { ...(driver.licenseData ?? {}) };
+//       const existingDocs = { ...(licenseData.documents ?? {}) };
+//       existingDocs[document.documentType] = {
+//         ...(existingDocs[document.documentType] ?? {}),
+//         documentUrl: data.documentUrl ?? document.documentUrl,
+//         verificationData: data.verificationData ?? document.verificationData,
+//         status: data.status ?? document.status,
+//         rejectionReason: data.rejectionReason ?? document.rejectionReason ?? null,
+//         updatedAt: new Date().toISOString(),
+//       };
+//       licenseData.documents = existingDocs;
+//       await manager.update(Driver, { id: document.driverId }, { licenseData });
+//     }
+
+//     return {
+//       message: 'Driver document updated successfully',
+//       updated: result.affected ?? 0,
+//     };
+//   });
+// }
+
 async updateDriverDocuments(
   documentId: string,
   data: Partial<DocumentVerification>,
@@ -1036,7 +1076,12 @@ async updateDriverDocuments(
   const document = await this.docRepo.findOne({ where: { id: documentId } });
   if (!document) throw new NotFoundException('Document not found');
 
-  return this.entityManager.transaction(async (manager) => {
+  // An approved document must not keep the reason from an earlier rejection.
+  if (data.status === DocumentStatus.APPROVED) {
+    data = { ...data, rejectionReason: null };
+  }
+
+  const response = await this.entityManager.transaction(async (manager) => {
     const result = await manager.update(DocumentVerification, { id: documentId }, data);
 
     const driver = await manager.findOne(Driver, { where: { id: document.driverId } });
@@ -1048,11 +1093,24 @@ async updateDriverDocuments(
         documentUrl: data.documentUrl ?? document.documentUrl,
         verificationData: data.verificationData ?? document.verificationData,
         status: data.status ?? document.status,
-        rejectionReason: data.rejectionReason ?? document.rejectionReason ?? null,
+        rejectionReason:
+          data.rejectionReason !== undefined ? data.rejectionReason : document.rejectionReason ?? null,
         updatedAt: new Date().toISOString(),
       };
       licenseData.documents = existingDocs;
-      await manager.update(Driver, { id: document.driverId }, { licenseData });
+
+      // Changing a licence's status here must have the same effect as the
+      // approve/reject endpoints, otherwise the app keeps the old result.
+      const updated = { ...document, ...data };
+      let update: Record<string, any> = { licenseData };
+      if (isLicenseDocumentType(updated.documentType)) {
+        if (data.status === DocumentStatus.APPROVED) {
+          update = licenseApprovedUpdate({ licenseData }, updated);
+        } else if (data.status === DocumentStatus.REJECTED) {
+          update = licenseRejectedUpdate({ licenseData }, data.rejectionReason, updated);
+        }
+      }
+      await manager.update(Driver, { id: document.driverId }, update);
     }
 
     return {
@@ -1060,6 +1118,11 @@ async updateDriverDocuments(
       updated: result.affected ?? 0,
     };
   });
+
+  if (data.status === DocumentStatus.APPROVED) {
+    await this.recalculateDriverKyc(document.driverId);
+  }
+  return response;
 }
 
 async addDriverDocuments(
@@ -1268,73 +1331,137 @@ async addDriverDocuments(
 
   
 
-   async approveDocument(docId: string, adminEmail: string) {
-    const doc = await this.docRepo.findOne({
-      where: { id: docId },
-      relations: ['driver'],
-    });
-    if (!doc) throw new NotFoundException('Document not found');
-    if (doc.status === DocumentStatus.APPROVED)
-      throw new BadRequestException('Document is already approve');
+  //  async approveDocument(docId: string, adminEmail: string) {
+  //   const doc = await this.docRepo.findOne({
+  //     where: { id: docId },
+  //     relations: ['driver'],
+  //   });
+  //   if (!doc) throw new NotFoundException('Document not found');
+  //   if (doc.status === DocumentStatus.APPROVED)
+  //     throw new BadRequestException('Document is already approve');
 
-    await this.entityManager.transaction(async (manager) => {
-      doc.status = DocumentStatus.APPROVED;
-      doc.updatedBy = adminEmail;
-      await manager.save(DocumentVerification, doc);
+  //   await this.entityManager.transaction(async (manager) => {
+  //     doc.status = DocumentStatus.APPROVED;
+  //     doc.updatedBy = adminEmail;
+  //     await manager.save(DocumentVerification, doc);
 
-      // Keep the licenseData.documents mirror (used by getProfile) in sync
-      // with the review outcome, same as updateDriverDocuments does.
-      const driverForMirror =
-        doc.driver ?? (await manager.findOne(Driver, { where: { id: doc.driverId } }));
-      if (driverForMirror) {
-        const licenseData = { ...(driverForMirror.licenseData ?? {}) };
-        const existingDocs = { ...(licenseData.documents ?? {}) };
-        existingDocs[doc.documentType] = {
-          ...(existingDocs[doc.documentType] ?? {}),
-          documentUrl: doc.documentUrl,
-          verificationData: doc.verificationData,
-          status: DocumentStatus.APPROVED,
-          rejectionReason: null,
-          updatedAt: new Date().toISOString(),
-        };
-        licenseData.documents = existingDocs;
-        await manager.update(Driver, { id: doc.driverId }, { licenseData });
-      }
+  //     // Keep the licenseData.documents mirror (used by getProfile) in sync
+  //     // with the review outcome, same as updateDriverDocuments does.
+  //     const driverForMirror =
+  //       doc.driver ?? (await manager.findOne(Driver, { where: { id: doc.driverId } }));
+  //     if (driverForMirror) {
+  //       const licenseData = { ...(driverForMirror.licenseData ?? {}) };
+  //       const existingDocs = { ...(licenseData.documents ?? {}) };
+  //       existingDocs[doc.documentType] = {
+  //         ...(existingDocs[doc.documentType] ?? {}),
+  //         documentUrl: doc.documentUrl,
+  //         verificationData: doc.verificationData,
+  //         status: DocumentStatus.APPROVED,
+  //         rejectionReason: null,
+  //         updatedAt: new Date().toISOString(),
+  //       };
+  //       licenseData.documents = existingDocs;
+  //       await manager.update(Driver, { id: doc.driverId }, { licenseData });
+  //     }
 
-      // A license document approved through the admin review queue never
-      // touched driver.licenseVerified before — that's the flag the driver
-      // app actually reads (to gate trip creation and show "license
-      // verified"), separate from the generic document_verifications row.
-      // Keep it in sync here so admin approval has the same effect as the
-      // automated Dojah verification flow.
-      if (this.isLicenseDocumentType(doc.documentType)) {
-        const driver = await manager.findOne(Driver, {
-          where: { id: doc.driverId },
-          relations: ['user'],
-        });
-        if (driver) {
-          await manager.update(Driver, doc.driverId, {
-            license: doc.documentUrl,
-            licenseVerified: true,
-            licenseVerifiedAt: new Date(),
-          });
-          if (driver.user?.expoToken) {
-            await this.expoService.sendPushNotification(
-              driver.user.expoToken,
-              'Approved ',
-              `Your document has been approved: ${doc.documentType}, ${driver.user.firstName}`,
-              { userId: driver.id },
-            );
-          }
+  //     // A license document approved through the admin review queue never
+  //     // touched driver.licenseVerified before — that's the flag the driver
+  //     // app actually reads (to gate trip creation and show "license
+  //     // verified"), separate from the generic document_verifications row.
+  //     // Keep it in sync here so admin approval has the same effect as the
+  //     // automated Dojah verification flow.
+  //     if (this.isLicenseDocumentType(doc.documentType)) {
+  //       const driver = await manager.findOne(Driver, {
+  //         where: { id: doc.driverId },
+  //         relations: ['user'],
+  //       });
+  //       if (driver) {
+  //         await manager.update(Driver, doc.driverId, {
+  //           license: doc.documentUrl,
+  //           licenseVerified: true,
+  //           licenseVerifiedAt: new Date(),
+  //         });
+  //         if (driver.user?.expoToken) {
+  //           await this.expoService.sendPushNotification(
+  //             driver.user.expoToken,
+  //             'Approved ',
+  //             `Your document has been approved: ${doc.documentType}, ${driver.user.firstName}`,
+  //             { userId: driver.id },
+  //           );
+  //         }
+  //       }
+  //     }
+  //   });
+
+  //   // Check if all required docs are approved → update driver KYC status
+  //   await this.recalculateDriverKyc(doc.driverId);
+  //   return doc;
+  // }
+async approveDocument(docId: string, adminEmail: string) {
+  const doc = await this.docRepo.findOne({
+    where: { id: docId },
+    relations: ['driver'],
+  });
+  if (!doc) throw new NotFoundException('Document not found');
+
+  // Allow re-approving a licence whose driver was never marked verified, so
+  // accounts left half-approved by the old code can be repaired by an admin.
+  const isLicense = isLicenseDocumentType(doc.documentType);
+  const needsRepair = isLicense && !!doc.driver && !doc.driver.licenseVerified;
+  if (doc.status === DocumentStatus.APPROVED && !needsRepair)
+    throw new BadRequestException('Document is already approve');
+
+  await this.entityManager.transaction(async (manager) => {
+    doc.status = DocumentStatus.APPROVED;
+    doc.rejectionReason = null;
+    doc.updatedBy = adminEmail;
+    await manager.save(DocumentVerification, doc);
+
+    // Keep the licenseData.documents mirror (used by getProfile) in sync
+    // with the review outcome, same as updateDriverDocuments does.
+    const driverForMirror =
+      doc.driver ?? (await manager.findOne(Driver, { where: { id: doc.driverId } }));
+    if (driverForMirror) {
+      const licenseData = { ...(driverForMirror.licenseData ?? {}) };
+      const existingDocs = { ...(licenseData.documents ?? {}) };
+      existingDocs[doc.documentType] = {
+        ...(existingDocs[doc.documentType] ?? {}),
+        documentUrl: doc.documentUrl,
+        verificationData: doc.verificationData,
+        status: DocumentStatus.APPROVED,
+        rejectionReason: null,
+        updatedAt: new Date().toISOString(),
+      };
+      licenseData.documents = existingDocs;
+      await manager.update(Driver, { id: doc.driverId }, { licenseData });
+    }
+
+    // For a licence, also mark the driver verified and clear every trace of
+    // an earlier rejection, same as the automated Dojah flow.
+    if (isLicense) {
+      const driver = await manager.findOne(Driver, {
+        where: { id: doc.driverId },
+        relations: ['user'],
+      });
+      if (driver) {
+        await manager.update(Driver, doc.driverId, licenseApprovedUpdate(driver, doc));
+
+        if (driver.user?.expoToken) {
+          await this.expoService.sendPushNotification(
+            driver.user.expoToken,
+            'Approved ',
+            `Your document has been approved: ${doc.documentType}, ${driver.user.firstName}`,
+            { userId: driver.id },
+          );
         }
       }
-    });
+    }
+  });
 
-    // Check if all required docs are approved → update driver KYC status
-    await this.recalculateDriverKyc(doc.driverId);
-    return doc;
-  }
-
+  // Check if all required docs are approved → update driver KYC status
+  await this.recalculateDriverKyc(doc.driverId);
+  return doc;
+}
     private isLicenseDocumentType(documentType: string): boolean {
     const type = (documentType ?? '').toLowerCase();
     // The KYC/Dojah flow and the admin uploader both store the driver's
@@ -1349,72 +1476,136 @@ async addDriverDocuments(
     ].includes(type);
   }
 
-   async rejectDocument(docId: string, reason: string, adminEmail: string) {
-    const doc = await this.docRepo.findOne({ where: { id: docId } });
-    if (!doc) throw new NotFoundException('Document not found');
+//    async rejectDocument(docId: string, reason: string, adminEmail: string) {
+//     const doc = await this.docRepo.findOne({ where: { id: docId } });
+//     if (!doc) throw new NotFoundException('Document not found');
 
-    doc.status = DocumentStatus.REJECTED;
-    doc.rejectionReason = reason;
-    doc.updatedBy = adminEmail;
-    const saved = await this.docRepo.save(doc);
+//     doc.status = DocumentStatus.REJECTED;
+//     doc.rejectionReason = reason;
+//     doc.updatedBy = adminEmail;
+//     const saved = await this.docRepo.save(doc);
 
-    // Load the driver (with user) once — the old code referenced driver.user
-    // for the push notification without loading the relation, and outside the
-    // null check, so any license rejection threw before returning.
-    const driver = await this.driverRepo.findOne({
-      where: { id: doc.driverId },
-      relations: ['user'],
-    });
+//     // Load the driver (with user) once — the old code referenced driver.user
+//     // for the push notification without loading the relation, and outside the
+//     // null check, so any license rejection threw before returning.
+//     const driver = await this.driverRepo.findOne({
+//       where: { id: doc.driverId },
+//       relations: ['user'],
+//     });
 
-    if (driver) {
-      // Keep the licenseData.documents mirror (read by getProfile) in sync,
-      // exactly like approveDocument does — otherwise the profile view still
-      // shows the old status after a rejection.
-      const licenseData = { ...(driver.licenseData ?? {}) };
-      const existingDocs = { ...(licenseData.documents ?? {}) };
-      existingDocs[doc.documentType] = {
-        ...(existingDocs[doc.documentType] ?? {}),
-        documentUrl: doc.documentUrl,
-        verificationData: doc.verificationData,
-        status: DocumentStatus.REJECTED,
-        rejectionReason: reason,
-        updatedAt: new Date().toISOString(),
-      };
-      licenseData.documents = existingDocs;
+//     if (driver) {
+//       // Keep the licenseData.documents mirror (read by getProfile) in sync,
+//       // exactly like approveDocument does — otherwise the profile view still
+//       // shows the old status after a rejection.
+//       const licenseData = { ...(driver.licenseData ?? {}) };
+//       const existingDocs = { ...(licenseData.documents ?? {}) };
+//       existingDocs[doc.documentType] = {
+//         ...(existingDocs[doc.documentType] ?? {}),
+//         documentUrl: doc.documentUrl,
+//         verificationData: doc.verificationData,
+//         status: DocumentStatus.REJECTED,
+//         rejectionReason: reason,
+//         updatedAt: new Date().toISOString(),
+//       };
+//       licenseData.documents = existingDocs;
 
-      const update: Record<string, any> = { licenseData };
+//       //const update: Record<string, any> = { licenseData };
+//       let update: Record<string, any> = { licenseData };
+//       // Mirror finalizeLicenseRejected() so a manually-rejected licence also
+//       // flips the driver back to unverified instead of leaving a stale flag.
+//       // if (this.isLicenseDocumentType(doc.documentType)) {
+//       //   update.licenseVerified = false;
+//       //   update.reason = reason;
+//       // }
+//       if (isLicenseDocumentType(doc.documentType)) {
+//   update = licenseRejectedUpdate({ licenseData }, reason, doc);
+// }
 
-      // Mirror finalizeLicenseRejected() so a manually-rejected licence also
-      // flips the driver back to unverified instead of leaving a stale flag.
-      if (this.isLicenseDocumentType(doc.documentType)) {
-        update.licenseVerified = false;
-        update.reason = reason;
-      }
+//       await this.driverRepo.update(doc.driverId, update);
 
-      await this.driverRepo.update(doc.driverId, update);
+//       if (driver.user?.expoToken) {
+//         await this.expoService.sendPushNotification(
+//           driver.user.expoToken,
+//           'Rejected',
+//           `${driver.user.firstName}, your document has been rejected: ${doc.documentType}`,
+//           { userId: driver.id },
+//         );
+//       }
+//     }
 
-      if (driver.user?.expoToken) {
-        await this.expoService.sendPushNotification(
-          driver.user.expoToken,
-          'Rejected',
-          `${driver.user.firstName}, your document has been rejected: ${doc.documentType}`,
-          { userId: driver.id },
-        );
-      }
+//     return saved;
+//   }
+
+async rejectDocument(docId: string, reason: string, adminEmail: string) {
+  const doc = await this.docRepo.findOne({ where: { id: docId } });
+  if (!doc) throw new NotFoundException('Document not found');
+
+  doc.status = DocumentStatus.REJECTED;
+  doc.rejectionReason = reason;
+  doc.updatedBy = adminEmail;
+  const saved = await this.docRepo.save(doc);
+
+  const driver = await this.driverRepo.findOne({
+    where: { id: doc.driverId },
+    relations: ['user'],
+  });
+
+  if (driver) {
+    // Keep the licenseData.documents mirror (read by getProfile) in sync.
+    const licenseData = { ...(driver.licenseData ?? {}) };
+    const existingDocs = { ...(licenseData.documents ?? {}) };
+    existingDocs[doc.documentType] = {
+      ...(existingDocs[doc.documentType] ?? {}),
+      documentUrl: doc.documentUrl,
+      verificationData: doc.verificationData,
+      status: DocumentStatus.REJECTED,
+      rejectionReason: reason,
+      updatedAt: new Date().toISOString(),
+    };
+    licenseData.documents = existingDocs;
+
+    let update: Record<string, any> = { licenseData };
+
+    // A rejected licence also flips the driver back to unverified.
+    if (isLicenseDocumentType(doc.documentType)) {
+      update = licenseRejectedUpdate({ licenseData }, reason, doc);
     }
 
-    return saved;
-  }
+    await this.driverRepo.update(doc.driverId, update);
 
-  private async recalculateDriverKyc(driverId: string) {
-    const allDocs = await this.docRepo.find({ where: { driverId } });
-    const allApproved =
-      allDocs.length > 0 && allDocs.every((d) => d.status === DocumentStatus.APPROVED);
-
-    if (allApproved) {
-      await this.driverRepo.update(driverId, { kycComplete: KycStatus.COMPLETED });
+    if (driver.user?.expoToken) {
+      await this.expoService.sendPushNotification(
+        driver.user.expoToken,
+        'Rejected',
+        `${driver.user.firstName}, your document has been rejected: ${doc.documentType}`,
+        { userId: driver.id },
+      );
     }
   }
+
+  return saved;
+}
+
+private async recalculateDriverKyc(driverId: string) {
+  // An old rejected licence attempt must not block a later approved one.
+  const allDocs = currentDocuments(await this.docRepo.find({ where: { driverId } }));
+  const allApproved =
+    allDocs.length > 0 && allDocs.every((d) => d.status === DocumentStatus.APPROVED);
+
+  if (allApproved) {
+    await this.driverRepo.update(driverId, { kycComplete: KycStatus.COMPLETED });
+  }
+}
+  // private async recalculateDriverKyc(driverId: string) {
+  //   const allDocs = currentDocuments(await this.docRepo.find({ where: { driverId } }));
+  //   //const allDocs = await this.docRepo.find({ where: { driverId } });
+  //   const allApproved =
+  //     allDocs.length > 0 && allDocs.every((d) => d.status === DocumentStatus.APPROVED);
+
+  //   if (allApproved) {
+  //     await this.driverRepo.update(driverId, { kycComplete: KycStatus.COMPLETED });
+  //   }
+  // }
 
   // ─── Trip Management ─────────────────────────────────────────────────────────
 
