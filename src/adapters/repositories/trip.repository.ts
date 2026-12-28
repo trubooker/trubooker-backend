@@ -34,8 +34,12 @@ import { ResolvedPlace, departureGeoSql } from '@shared/utils/geo/place.util';
 
 /** Platform fee rate (deducted from driver payout) */
 const PLATFORM_FEE_RATE = parseFloat(process.env.PLATFORM_FEE_RATE ?? '7'); // 5%
+// Departure is stored as Nigerian local time, so convert it explicitly. Otherwise
+// a database running in UTC would keep trips visible one hour too long.
 const TRIP_NOT_PAST_SQL =
-  `((trip.departureDate + trip.departureTime) + (CAST(:graceMinutes AS INTEGER) * INTERVAL '1 minute')) > NOW()`;
+  `(((trip.departureDate + trip.departureTime) AT TIME ZONE 'Africa/Lagos') + (CAST(:graceMinutes AS INTEGER) * INTERVAL '1 minute')) > NOW()`;
+// const TRIP_NOT_PAST_SQL =
+//   `((trip.departureDate + trip.departureTime) + (CAST(:graceMinutes AS INTEGER) * INTERVAL '1 minute')) > NOW()`;
 @Injectable()
 export class TripRepository extends Repository<Trip> {
   private readonly logger = new Logger(TripsService.name);
@@ -1792,11 +1796,15 @@ private async applyCoupon(
   }
 
   /** Minutes after departure during which passengers can still see/book a trip. Env: TRIP_BOOKING_GRACE_MINUTES (default 60). */
+// private get graceMinutes(): number {
+//   const n = Number(process.env.TRIP_BOOKING_GRACE_MINUTES ?? 60);
+//   return Number.isFinite(n) && n >= 0 ? n : 60;
+// }
+/** Minutes after departure during which passengers can still see/book a trip. Env: TRIP_BOOKING_GRACE_MINUTES (default 120 = 2 hours). */
 private get graceMinutes(): number {
-  const n = Number(process.env.TRIP_BOOKING_GRACE_MINUTES ?? 60);
-  return Number.isFinite(n) && n >= 0 ? n : 60;
+  const n = Number(process.env.TRIP_BOOKING_GRACE_MINUTES ?? 120);
+  return Number.isFinite(n) && n >= 0 ? n : 120;
 }
-
   /**
    * trip.price (and tripSpecification[0].price) is the TOTAL fare the driver
    * set for the whole trip, not per seat — confirmed against real data (a
