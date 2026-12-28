@@ -22,7 +22,8 @@ import { GeocodingService } from '@modules/geocoding/geocoding.service';
 import { ResolvedPlace } from '@shared/utils/geo/place.util';
  
 const PLATFORM_FEE_RATE = parseFloat(process.env.PLATFORM_FEE_RATE ?? '7'); // 5%
- 
+// Drivers must create (or reschedule) a trip at least this long before departure
+const MIN_DEPARTURE_NOTICE_MINUTES = 15;
 /**
  * ═══════════════════════════════════════════════════════════════════════════
  * DRIVER TRIP SERVICE
@@ -298,12 +299,22 @@ try {
     }
 
     // Validate departure date+time whenever either is being changed
-    if (dto.departureDate || dto.departureTime) {
-      this.validateDepartureDateTime(
-        dto.departureDate ?? trip.departureDate,
-        dto.departureTime ?? trip.departureTime,
-      );
-    }
+if (dto.departureDate || dto.departureTime) {
+  this.validateDepartureDateTime(
+    dto.departureDate ?? trip.departureDate,
+    dto.departureTime ?? trip.departureTime,
+    'updated',
+  );
+}
+    // Validate departure date+time whenever either is being changed
+    // if (dto.departureDate || dto.departureTime) {
+    //   this.validateDepartureDateTime(
+    //     dto.departureDate ?? trip.departureDate,
+    //     dto.departureTime ?? trip.departureTime,
+        
+    //   );
+    // }
+
 
     // const newPrice = dto.price ?? dto.pricePerSeat;
     // if (newPrice !== undefined && (newPrice < 100 || newPrice > 50000)) {
@@ -673,28 +684,79 @@ async getDriverDashboard(userId: string, query: { page?: number; limit?: number 
     return await this.driverRepository.getProfile(id);
   }
  
+
   //---------------Private Helper Method-----------// 
- private validateTripData(dto: CreateDriverTripDto): void {
-  // Combine the date and time into one real timestamp
-  const departure = new Date(`${dto.departureDate}T${dto.departureTime}:00`);
-  const now = new Date();
+//  private validateTripData(dto: CreateDriverTripDto): void {
+//   // Combine the date and time into one real timestamp
+//   const departure = new Date(`${dto.departureDate}T${dto.departureTime}:00`);
+//   const now = new Date();
  
+//   // Guard against an unparseable date
+//   if (isNaN(departure.getTime())) {
+//     throw new BadRequestException('Invalid departure date or time');
+//   }
+ 
+//   // Departure must be in the future
+//   if (departure <= now) {
+//     throw new BadRequestException('Departure time must be in the future');
+//   }
+ 
+//   // Minimum advance notice (2 hours)
+//   const twoHoursFromNow = new Date(now.getTime() + 2 * 60 * 60 * 1000);
+//   if (departure < twoHoursFromNow) {
+//     throw new BadRequestException('Trip must be created at least 2 hours before departure');
+//   }
+ 
+//   // Origin and destination must be different — but only if BOTH were provided
+//   if (
+//     dto.pickStation &&
+//     dto.dropOffStation &&
+//     dto.pickStation.toLowerCase() === dto.dropOffStation.toLowerCase()
+//   ) {
+//     throw new BadRequestException('Origin and destination must be different');
+//   }
+ 
+//   // Price (min 100, max 50000)
+//   // if (dto.price < 100 || dto.price > 50000) {
+//   //   throw new BadRequestException('Price per seat must be between 100 and 50000');
+//   // }
+//     if (dto.price < 100) {
+//     throw new BadRequestException('Price per seat must be at least 100');
+//   }
+ 
+//   // Seats
+//   if (dto.availableSeats < 1 || dto.availableSeats > 50) {
+//     throw new BadRequestException('Total seats must be between 1 and 50');
+//   }
+// }
+ 
+
+private validateTripData(dto: CreateDriverTripDto): void {
+  const minimumMinutes = 15;
+
+  // Departure time is Nigerian time (UTC+1), whatever timezone the server uses
+  const time =
+    dto.departureTime.length === 5 ? `${dto.departureTime}:00` : dto.departureTime;
+  const departure = new Date(`${dto.departureDate}T${time}+01:00`);
+  const now = Date.now();
+
   // Guard against an unparseable date
   if (isNaN(departure.getTime())) {
     throw new BadRequestException('Invalid departure date or time');
   }
- 
+
   // Departure must be in the future
-  if (departure <= now) {
+  if (departure.getTime() <= now) {
     throw new BadRequestException('Departure time must be in the future');
   }
- 
-  // Minimum advance notice (2 hours)
-  const twoHoursFromNow = new Date(now.getTime() + 2 * 60 * 60 * 1000);
-  if (departure < twoHoursFromNow) {
-    throw new BadRequestException('Trip must be created at least 2 hours before departure');
+
+  // Minimum advance notice (15 minutes)
+  if (departure.getTime() < now + minimumMinutes * 60 * 1000) {
+    throw new BadRequestException(
+      `Trip must be created at least ${minimumMinutes} minutes before departure time`,
+    );
   }
- 
+
   // Origin and destination must be different — but only if BOTH were provided
   if (
     dto.pickStation &&
@@ -703,21 +765,17 @@ async getDriverDashboard(userId: string, query: { page?: number; limit?: number 
   ) {
     throw new BadRequestException('Origin and destination must be different');
   }
- 
-  // Price (min 100, max 50000)
-  // if (dto.price < 100 || dto.price > 50000) {
-  //   throw new BadRequestException('Price per seat must be between 100 and 50000');
-  // }
-    if (dto.price < 100) {
+
+  // Price
+  if (dto.price < 100) {
     throw new BadRequestException('Price per seat must be at least 100');
   }
- 
+
   // Seats
   if (dto.availableSeats < 1 || dto.availableSeats > 50) {
     throw new BadRequestException('Total seats must be between 1 and 50');
   }
 }
- 
     //-------------Private Helper method-----------// 
       private parseAmenities(amenitiesInput: string): string[] {
     if (!amenitiesInput) return [];
@@ -743,25 +801,52 @@ async getDriverDashboard(userId: string, query: { page?: number; limit?: number 
     return trip;
   }
   
-  private validateDepartureDateTime(departureDate: string, departureTime: string): void {
-    // Combine "2026-07-20" + "17:08:00" into a parseable datetime
-    const departure = new Date(`${departureDate}T${departureTime}`);
+  // private validateDepartureDateTime(departureDate: string, departureTime: string): void {
+  //   // Combine "2026-07-20" + "17:08:00" into a parseable datetime
+  //   const departure = new Date(`${departureDate}T${departureTime}`);
 
-    if (isNaN(departure.getTime())) {
-      throw new BadRequestException('Invalid departure date/time');
-    }
+  //   if (isNaN(departure.getTime())) {
+  //     throw new BadRequestException('Invalid departure date/time');
+  //   }
 
-    const now = new Date();
+  //   const now = new Date();
 
-    if (departure <= now) {
-      throw new BadRequestException('Departure time must be in the future');
-    }
+  //   if (departure <= now) {
+  //     throw new BadRequestException('Departure time must be in the future');
+  //   }
 
-    const twoHoursFromNow = new Date(now.getTime() + 2 * 60 * 60 * 1000);
-    if (departure < twoHoursFromNow) {
-      throw new BadRequestException('Trip must be at least 2 hours in the future');
-    }
+  //   const twoHoursFromNow = new Date(now.getTime() + 2 * 60 * 60 * 1000);
+  //   if (departure < twoHoursFromNow) {
+  //     throw new BadRequestException('Trip must be at least 2 hours in the future');
+  //   }
+  // }
+
+  private validateDepartureDateTime(
+  departureDate: string,
+  departureTime: string,
+  action: 'created' | 'updated',
+): void {
+  const minimumMinutes = 15;
+
+  // Departure time is Nigerian time (UTC+1), whatever timezone the server uses
+  const time = departureTime.length === 5 ? `${departureTime}:00` : departureTime;
+  const departure = new Date(`${departureDate}T${time}+01:00`);
+  const now = Date.now();
+
+  if (isNaN(departure.getTime())) {
+    throw new BadRequestException('Invalid departure date or time');
   }
+
+  if (departure.getTime() <= now) {
+    throw new BadRequestException('Departure time must be in the future');
+  }
+
+  if (departure.getTime() < now + minimumMinutes * 60 * 1000) {
+    throw new BadRequestException(
+      `Trip must be ${action} at least ${minimumMinutes} minutes before departure time`,
+    );
+  }
+}
 
   // --------- //
     private validateDepartureTime(departureTime: string): void {
